@@ -1,0 +1,26 @@
+{
+  "name": "rechnungs-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Angebote und E-Rechnungen (ZUGFeRD/XRechnung) als lokale PWA",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "zugang": "node scripts/zugang.mjs"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@types/pdfkit": "^0.17.7",
+    "typescript": "^7.0.2",
+    "vite": "^6.4.6",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "pdfkit": "^0.21.0",
+    "preact": "^11.2.0"
+  }
+}

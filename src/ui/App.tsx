@@ -1,0 +1,178 @@
+import { useEffect, useState } from 'preact/hooks';
+import { resolveConflict } from '../storage/store';
+import { AccessGate, isUnlocked } from './access';
+import { Dialog } from './components/Dialog';
+import { StorageStatus } from './components/StorageStatus';
+import { Catalog } from './pages/Catalog';
+import { CustomerPage, Customers } from './pages/Customers';
+import { Dashboard } from './pages/Dashboard';
+import { DocList } from './pages/DocList';
+import { DocPage } from './pages/DocPage';
+import { Onboarding } from './pages/Onboarding';
+import { SettingsPage } from './pages/Settings';
+import { navigate, useRoute } from './router';
+import { applyUpdate, subscribeUpdate, updateAvailable } from './serviceWorker';
+import { dismissToast, getToasts, guarded, subscribeToasts } from './toast';
+import { useStore } from './useStore';
+
+const NAV = [
+  ['', 'Übersicht'],
+  ['rechnungen', 'Rechnungen'],
+  ['angebote', 'Angebote'],
+  ['kunden', 'Kunden'],
+  ['leistungen', 'Leistungen'],
+  ['einstellungen', 'Einstellungen'],
+] as const;
+
+export function App() {
+  const ready = useStore((s) => s.ready);
+  const hasCompany = useStore((s) => !!s.db.settings.company.name);
+  const [onboarding, setOnboarding] = useState<boolean | null>(null);
+  const [unlocked, setUnlocked] = useState(isUnlocked);
+  useEffect(() => {
+    if (ready && onboarding === null) setOnboarding(!hasCompany);
+    // Wurde beim Einrichten ein Ordner mit vorhandenen Daten gewählt, ist die Einrichtung erledigt.
+    if (onboarding && hasCompany) finishOnboarding();
+  }, [ready, hasCompany, onboarding]);
+
+  function finishOnboarding(): void {
+    setOnboarding(false);
+    navigate('/');
+  }
+
+  if (!unlocked) return <AccessGate onUnlocked={() => setUnlocked(true)} />;
+  if (!ready || onboarding === null) return <div class="splash">Rechnungen wird geladen…</div>;
+  return (
+    <>
+      {onboarding ? <Onboarding onDone={finishOnboarding} /> : <Shell />}
+      <ConflictDialog />
+      <Toasts />
+    </>
+  );
+}
+
+function Shell() {
+  const route = useRoute();
+  const section = route[0] ?? '';
+  // Ein geöffneter Beleg gehört in der Navigation zu seiner Liste.
+  const docKind = useStore((s) => (section === 'beleg' ? s.db.docs.find((d) => d.id === route[1])?.kind : undefined));
+  const active = section === 'beleg' ? (docKind === 'angebot' ? 'angebote' : 'rechnungen') : section;
+  return (
+    <div class="shell">
+      <nav class="sidebar" aria-label="Hauptnavigation">
+        <div class="brand">Rechnungen</div>
+        <ul>
+          {NAV.map(([path, label]) => (
+            <li key={path}>
+              <a href={`#/${path}`} aria-current={active === path ? 'page' : undefined}>
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <UpdateNotice />
+        <StorageStatus />
+      </nav>
+      <main class="main">
+        <Page route={route} />
+      </main>
+    </div>
+  );
+}
+
+function Page({ route }: { route: string[] }) {
+  const [section, id] = route;
+  switch (section) {
+    case undefined:
+      return <Dashboard />;
+    case 'rechnungen':
+      return <DocList key="rechnung" kind="rechnung" />;
+    case 'angebote':
+      return <DocList key="angebot" kind="angebot" />;
+    case 'beleg':
+      return <DocPage key={id} id={id ?? ''} />;
+    case 'kunden':
+      return id ? <CustomerPage key={id} id={id} /> : <Customers />;
+    case 'leistungen':
+      return <Catalog />;
+    case 'einstellungen':
+      return <SettingsPage />;
+    default:
+      return (
+        <div class="page">
+          <p class="empty">Diese Seite gibt es nicht.</p>
+          <a href="#/">Zur Übersicht</a>
+        </div>
+      );
+  }
+}
+
+function useExternal<T>(subscribe: (fn: () => void) => () => void, get: () => T): T {
+  const [value, setValue] = useState(get);
+  useEffect(() => {
+    setValue(get);
+    return subscribe(() => setValue(get));
+  }, []);
+  return value;
+}
+
+function UpdateNotice() {
+  const available = useExternal(subscribeUpdate, updateAvailable);
+  if (!available) return null;
+  return (
+    <div class="update-notice" role="status">
+      <span>Neue Version verfügbar</span>
+      <button type="button" class="btn btn-small" onClick={applyUpdate}>
+        Neu laden
+      </button>
+    </div>
+  );
+}
+
+function ConflictDialog() {
+  const save = useStore((s) => s.save);
+  const folder = useStore((s) => s.folder.name);
+  if (save.status !== 'conflict') return null;
+  return (
+    <Dialog
+      title="Unterschiedliche Datenstände"
+      mandatory
+      onClose={() => {}}
+      footer={
+        <>
+          <button type="button" class="btn" onClick={() => guarded(() => resolveConflict('folder'))}>
+            Stand aus dem Ordner laden
+          </button>
+          <button type="button" class="btn btn-primary" onClick={() => guarded(() => resolveConflict('mine'))}>
+            Meinen Stand behalten
+          </button>
+        </>
+      }
+    >
+      <p>{save.message}</p>
+      <p>
+        Die Daten im Ordner {folder ? `„${folder}“ ` : ''}passen nicht zu dem Stand, der hier in der App geöffnet ist – zum Beispiel,
+        weil in einem anderen Fenster oder auf einem anderen Gerät weitergearbeitet wurde.
+      </p>
+      <p class="muted">
+        „Stand aus dem Ordner laden“ verwirft die Änderungen in diesem Fenster. „Meinen Stand behalten“ überschreibt die Daten im Ordner.
+      </p>
+    </Dialog>
+  );
+}
+
+function Toasts() {
+  const toasts = useExternal(subscribeToasts, getToasts);
+  return (
+    <div class="toasts" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} class={`toast toast-${t.kind}`} role={t.kind === 'error' ? 'alert' : 'status'}>
+          <span class="pre-line">{t.text}</span>
+          <button type="button" class="btn btn-quiet" aria-label="Meldung schließen" onClick={() => dismissToast(t.id)}>
+            ✕
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
