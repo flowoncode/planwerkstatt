@@ -9,7 +9,7 @@
  */
 import PDFDocument from 'pdfkit';
 import { toBytes } from 'pdfkit/output';
-import { STORNO_TERMS, docTitle, prepaidTax, retentionNote } from '../domain/labels';
+import { STORNO_TERMS, docTitle, formatDateLong, prepaidTax, retentionNote } from '../domain/labels';
 import { calcTotals, formatDate, formatMoney, formatNumber, type Totals } from '../domain/calc';
 import { UNITS, type Company, type Doc, type Settings } from '../domain/types';
 import { EXEMPTION, PROFILES } from './cii';
@@ -93,9 +93,21 @@ const clean = (s: string): string => {
 /** Reine Zahlen und Beträge dürfen nicht mitten in der Zahl umbrechen. */
 const isFigure = (s: string): boolean => /^[−(-]?[\d.]+(,\d+)?( ?[€%])?\)?$/.test(s.trim());
 
+/** Brief-Layout: Der Text endet bei 140 mm, rechts daneben steht ab 156 mm die Spalte mit den eigenen Angaben. */
+const BRIEF_RIGHT = 140 * MM;
+const SIDE_X = 157 * MM;
+const SIDE_W = PAGE_W - 6 * MM - SIDE_X;
+
 class Writer {
   y = TOP;
+  /** Rechter Rand und Unterkante des Textbereichs (im Brief-Layout schmaler bzw. tiefer) */
+  right = RIGHT;
+  bottom = BOTTOM;
   constructor(readonly pdf: Pdf) {}
+
+  get width(): number {
+    return this.right - LEFT;
+  }
 
   private apply(o: TextOpts): void {
     this.pdf.font(o.bold ? 'bold' : 'regular').fontSize(o.size ?? 9.5).fillColor(o.color ?? TEXT);
@@ -104,14 +116,14 @@ class Writer {
   height(text: string, o: TextOpts = {}): number {
     this.apply(o);
     const s = clean(text);
-    return this.pdf.heightOfString(s, { width: o.width ?? WIDTH, lineGap: o.lineGap ?? 1.5, features: features(s) });
+    return this.pdf.heightOfString(s, { width: o.width ?? this.width, lineGap: o.lineGap ?? 1.5, features: features(s) });
   }
 
   /** Text an fester Stelle; verändert die Schreibposition nicht. */
   at(text: string, x: number, y: number, o: TextOpts = {}): number {
     this.apply(o);
     const s = clean(text);
-    const width = o.width ?? WIDTH;
+    const width = o.width ?? this.width;
     if (isFigure(s)) {
       // Zahl passt nicht in die Spalte: Schrift verkleinern statt umbrechen.
       let size = o.size ?? 9.5;
@@ -138,13 +150,13 @@ class Writer {
     }
   }
 
-  rule(y: number, x1 = LEFT, x2 = RIGHT, color = LINE, width = 0.5): void {
+  rule(y: number, x1 = LEFT, x2 = this.right, color = LINE, width = 0.5): void {
     this.pdf.moveTo(x1, y).lineTo(x2, y).lineWidth(width).strokeColor(color).stroke();
   }
 
   /** Sorgt für genügend Platz; liefert true, wenn eine neue Seite begonnen wurde. */
   ensure(h: number): boolean {
-    if (this.y + h <= BOTTOM) return false;
+    if (this.y + h <= this.bottom) return false;
     this.pdf.addPage();
     this.y = TOP;
     return true;
@@ -215,7 +227,7 @@ interface Column {
   align: 'left' | 'right';
 }
 
-function columns(showVat: boolean): Column[] {
+function columns(showVat: boolean, w: Writer): Column[] {
   const fixed: [Column['key'], string, number, 'left' | 'right'][] = [
     ['qty', 'Menge', 40, 'right'],
     ['unit', 'Einheit', 44, 'left'],
@@ -228,9 +240,9 @@ function columns(showVat: boolean): Column[] {
   const fixedW = fixed.reduce((s, f) => s + f[2] + gap, 0);
   const cols: Column[] = [
     { key: 'pos', label: 'Pos.', x: LEFT, width: posW, align: 'left' },
-    { key: 'text', label: 'Bezeichnung', x: LEFT + posW, width: WIDTH - posW - fixedW, align: 'left' },
+    { key: 'text', label: 'Bezeichnung', x: LEFT + posW, width: w.width - posW - fixedW, align: 'left' },
   ];
-  let x = LEFT + posW + (WIDTH - posW - fixedW) + gap;
+  let x = LEFT + posW + (w.width - posW - fixedW) + gap;
   for (const [key, label, width, align] of fixed) {
     cols.push({ key, label, x, width, align });
     x += width + gap;
@@ -241,13 +253,13 @@ function columns(showVat: boolean): Column[] {
 function drawTableHead(w: Writer, cols: Column[], accent: string): void {
   for (const c of cols) w.at(c.label, c.x, w.y, { size: 8, bold: true, color: accent, width: c.width, align: c.align });
   w.y += 13;
-  w.rule(w.y, LEFT, RIGHT, accent, 0.8);
+  w.rule(w.y, LEFT, w.right, accent, 0.8);
   w.y += 5;
 }
 
 function drawItems(w: Writer, doc: Doc, t: Totals, accent: string): void {
   const showVat = doc.vatMode === 'standard' && t.groups.length > 1;
-  const cols = columns(showVat);
+  const cols = columns(showVat, w);
   const col = (k: Column['key']): Column => cols.find((c) => c.key === k)!;
   w.ensure(60);
   drawTableHead(w, cols, accent);
@@ -283,7 +295,7 @@ function drawItems(w: Writer, doc: Doc, t: Totals, accent: string): void {
   });
 }
 
-function drawTotals(w: Writer, doc: Doc, t: Totals, accent: string): void {
+function drawTotals(w: Writer, doc: Doc, t: Totals, accent: string, brief = false): void {
   type Row = { label: string; value: string; bold?: boolean; ruleAbove?: boolean; small?: string };
   const rows: Row[] = [];
   const noVat = doc.vatMode !== 'standard';
@@ -294,12 +306,14 @@ function drawTotals(w: Writer, doc: Doc, t: Totals, accent: string): void {
   if (noVat) {
     rows.push({ label: 'Gesamtbetrag', value: formatMoney(t.gross), bold: true, ruleAbove: !!t.allowanceTotal });
   } else {
-    rows.push({ label: 'Nettobetrag', value: formatMoney(t.net) });
+    // Im Brief-Layout steht der Nettobetrag bei einer einzigen Position schon direkt darüber.
+    if (!brief || doc.items.filter((i) => !i.optional).length > 1 || t.allowanceTotal) rows.push({ label: 'Nettobetrag', value: formatMoney(t.net) });
     for (const g of t.groups) {
       const basis = t.groups.length > 1 ? ` auf ${formatMoney(g.basis)}` : '';
-      rows.push({ label: `Umsatzsteuer ${percentText(g.rate)}${basis}`, value: formatMoney(g.tax) });
+      rows.push({ label: `${brief ? `${percentText(g.rate)} Mehrwertsteuer` : `Umsatzsteuer ${percentText(g.rate)}`}${basis}`, value: formatMoney(g.tax), ruleAbove: brief && g === t.groups[0] });
     }
-    rows.push({ label: doc.kind === 'rechnung' ? 'Rechnungsbetrag' : 'Gesamtbetrag', value: formatMoney(t.gross), bold: true, ruleAbove: true });
+    const totalLabel = doc.kind === 'rechnung' ? (brief ? 'Rechnungsbetrag brutto' : 'Rechnungsbetrag') : brief ? 'Gesamtbetrag brutto' : 'Gesamtbetrag';
+    rows.push({ label: totalLabel, value: formatMoney(t.gross), bold: true, ruleAbove: true });
   }
   if (doc.prepaid?.length) {
     for (const p of doc.prepaid) {
@@ -318,8 +332,9 @@ function drawTotals(w: Writer, doc: Doc, t: Totals, accent: string): void {
     rows.push({ label: 'Noch zu zahlen', value: formatMoney(t.due), bold: true, ruleAbove: true });
   }
 
-  const bw = Math.min(WIDTH, doc.prepaid?.length ? 330 : 250);
-  const bx = RIGHT - bw;
+  const bw = brief ? w.width : Math.min(w.width, doc.prepaid?.length ? 330 : 250);
+  const bx = w.right - bw;
+  const ruleColor = brief ? TEXT : accent;
   const valueW = 86;
   const labelW = bw - valueW - 6;
   const heights = rows.map((r) => w.height(r.label, { width: labelW, bold: r.bold }) + (r.small ? w.height(r.small, { width: labelW, size: 8 }) + 1 : 0));
@@ -327,24 +342,36 @@ function drawTotals(w: Writer, doc: Doc, t: Totals, accent: string): void {
   w.y += 4;
   rows.forEach((r, i) => {
     if (r.ruleAbove) {
-      w.rule(w.y, bx, RIGHT, accent, 0.8);
-      w.y += 5;
+      w.rule(w.y, bx, w.right, ruleColor, brief ? 0.6 : 0.8);
+      w.y += brief ? 9 : 5;
     }
-    const size = r.bold ? 10.5 : 9.5;
+    const size = brief ? 10 : r.bold ? 10.5 : 9.5;
     const h = w.at(r.label, bx, w.y, { width: labelW, bold: r.bold, size });
     if (r.small) w.at(r.small, bx, w.y + h + 1, { width: labelW, size: 8, color: MUTED });
-    w.at(r.value, RIGHT - valueW, w.y, { width: valueW, align: 'right', bold: r.bold, size });
-    w.y += heights[i]! + 5;
+    w.at(r.value, w.right - valueW, w.y, { width: valueW, align: 'right', bold: r.bold, size });
+    w.y += heights[i]! + (brief ? 9 : 5);
   });
   w.y += 10;
 }
 
-function closingTexts(doc: Doc, t: Totals, c: Company): string[] {
+function closingTexts(doc: Doc, t: Totals, settings: Settings): string[] {
+  const c = settings.company;
+  const brief = settings.layout === 'brief';
   const out: string[] = [];
   const isInvoice = doc.kind === 'rechnung';
   if (doc.vatMode === 'kleinunternehmer') out.push(`${EXEMPTION.E!.reason}.`);
   if (doc.vatMode === 'reverse-charge') out.push('Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge).');
-  if (isInvoice && doc.invoiceType !== 'storno' && t.due > 0) {
+  // Brief-Layout: erst der Dank, dann die Zahlungsbitte, ohne Grußformel (wie in den bisherigen Rechnungen).
+  if (brief && doc.outro?.trim()) out.push(doc.outro.trim());
+  if (brief && isInvoice && doc.invoiceType !== 'storno' && t.due > 0) {
+    const what = t.prepaid ? `Restbetrag von ${formatMoney(t.due)}` : 'Rechnungsbetrag';
+    let s = `Bitte überweisen Sie den ${what}${doc.dueDate ? ` bis zum ${formatDate(doc.dueDate)}` : ''} auf das angegebene Konto.`;
+    if (doc.skontoPercent && doc.skontoDays) {
+      s += ` Bei Zahlung innerhalb von ${doc.skontoDays} Tagen ab Rechnungsdatum gewähre ich ${percentText(doc.skontoPercent)} Skonto (${formatMoney(t.skonto)}), es sind dann ${formatMoney(t.due - t.skonto)} zu zahlen.`;
+    }
+    out.push(s);
+  }
+  if (!brief && isInvoice && doc.invoiceType !== 'storno' && t.due > 0) {
     let s = doc.dueDate
       ? `Bitte überweisen Sie den Betrag von ${formatMoney(t.due)} bis zum ${formatDate(doc.dueDate)} unter Angabe der Rechnungsnummer auf das unten genannte Konto.`
       : `Bitte überweisen Sie den Betrag von ${formatMoney(t.due)} unter Angabe der Rechnungsnummer auf das unten genannte Konto.`;
@@ -356,7 +383,8 @@ function closingTexts(doc: Doc, t: Totals, c: Company): string[] {
   if (isInvoice && doc.invoiceType === 'storno') out.push(STORNO_TERMS);
   if (!isInvoice && doc.dueDate) out.push(`Dieses Angebot ist gültig bis zum ${formatDate(doc.dueDate)}.`);
   if (!isInvoice && t.optionalLines.length) out.push('Als „optional“ gekennzeichnete Positionen sind in der Summe nicht enthalten.');
-  const retention = retentionNote(doc);
+  if (brief) return out; // der Aufbewahrungshinweis steht in der Spalte rechts
+  const retention = retentionNote(doc, settings.retentionNoteAlways);
   if (retention) out.push(retention);
   if (doc.outro?.trim()) out.push(doc.outro.trim());
   out.push(`Mit freundlichen Grüßen\n${c.contactName || c.name}`);
@@ -383,13 +411,151 @@ function drawFooters(w: Writer, c: Company): void {
     // Die Fußzeile liegt im unteren Seitenrand; ohne Rand 0 würde pdfkit eine neue Seite beginnen.
     pdf.page.margins.bottom = 0;
     const y = PAGE_H - 26 * MM;
-    w.rule(y);
+    w.rule(y, LEFT, RIGHT);
     cols.forEach((lines, n) => {
       w.at(lines.map((l) => l.trim()).filter(Boolean).join('\n'), LEFT + n * colW, y + 6, { size: 7, color: MUTED, width: colW - 8, lineGap: 1 });
     });
     if (range.count > 1) {
-      w.at(`Seite ${i + 1} von ${range.count}`, LEFT, y - 12, { size: 7, color: MUTED, align: 'right' });
+      w.at(`Seite ${i + 1} von ${range.count}`, LEFT, y - 12, { size: 7, color: MUTED, align: 'right', width: WIDTH });
     }
+  }
+}
+
+// ---------- Brief-Layout ----------
+
+/** Kopf im Brief-Layout: Briefkopf über die ganze Breite, Anschrift, Titelzeile mit Ort und Datum. */
+function drawBriefHeader(w: Writer, doc: Doc, c: Company, accent: string): void {
+  const { pdf } = w;
+  let drawn = false;
+  if (c.logo) {
+    try {
+      pdf.image(c.logo, LEFT, 15 * MM, { fit: [PAGE_W - 15 * MM - LEFT, 31 * MM], valign: 'center' });
+      drawn = true;
+    } catch {
+      /* unlesbarer Briefkopf wird durch den Namen ersetzt */
+    }
+  }
+  if (!drawn) w.at(c.name, LEFT, 24 * MM, { size: 20, bold: true, color: accent, width: WIDTH });
+
+  // Falz- und Lochmarken am linken Rand
+  for (const y of [105, 148.5, 210]) w.rule(y * MM, 4 * MM, 9 * MM, LINE, 0.4);
+
+  const sender = [c.name, c.street.split('\n')[0], `${c.country === 'DE' ? 'D-' : ''}${c.zip} ${c.city}`].filter(Boolean).join('  •  ');
+  w.at(sender, LEFT, 45.5 * MM, { size: 7.5, width: 110 * MM });
+  let y = 53 * MM;
+  for (const line of addressLines(doc.customer)) y += w.at(line, LEFT, y, { size: 10.5, bold: true, width: 85 * MM }) + 1.5;
+
+  const isInvoice = doc.kind === 'rechnung';
+  const title = docTitle(doc).toUpperCase();
+  const ty = Math.max(y + 10 * MM, 97 * MM);
+  const heading = `${title} ${doc.number || '(Entwurf)'}`;
+  const date = `${c.place || c.city}, ${formatDateLong(doc.date)}`;
+  pdf.font('bold').fontSize(11);
+  const headingW = pdf.widthOfString(clean(heading));
+  pdf.font('regular').fontSize(10);
+  const dateW = pdf.widthOfString(clean(date)) + 1;
+  // Ort und Datum stehen wie bisher neben dem Titel; reicht der Platz nicht, rücken sie nach rechts oder in die nächste Zeile.
+  let dx = Math.max(LEFT + 64 * MM, LEFT + headingW + 14);
+  let dy = ty + 0.6;
+  if (dx + dateW > w.right) dx = w.right - dateW;
+  if (dx < LEFT + headingW + 14) {
+    dx = LEFT;
+    dy = ty + 17;
+  }
+  w.at(heading, LEFT, ty, { size: 11, bold: true, width: w.width });
+  w.at(date, dx, dy, { size: 10, width: dateW + 2 });
+  w.y = (dx === LEFT ? ty + 17 : ty) + 13 * MM;
+
+  // Angaben zum Beleg als ruhiger Textblock
+  const lines: string[] = [];
+  if (doc.project) lines.push(`BV: ${doc.project}`);
+  if (isInvoice && doc.serviceFrom) {
+    const period = doc.serviceTo && doc.serviceTo !== doc.serviceFrom;
+    lines.push(period ? `Leistungszeitraum ${formatDate(doc.serviceFrom)} bis ${formatDate(doc.serviceTo)}` : `Leistungsdatum ${formatDate(doc.serviceFrom)}`);
+  }
+  if (!isInvoice && doc.dueDate) lines.push(`Gültig bis ${formatDate(doc.dueDate)}`);
+  if (doc.customer.number) lines.push(`Kundennummer ${doc.customer.number}`);
+  if (doc.orderReference) lines.push(`Ihre Bestellung: ${doc.orderReference}`);
+  if (doc.contractReference) lines.push(`Vertrag: ${doc.contractReference}`);
+  if (doc.customer.buyerReference) lines.push(`Leitweg-ID: ${doc.customer.buyerReference}`);
+  if (doc.customer.vatId) lines.push(`Ihre USt-IdNr.: ${doc.customer.vatId}`);
+  if (doc.precedingNumber) lines.push(`Zu Rechnung ${doc.precedingNumber}${doc.precedingDate ? ` vom ${formatDate(doc.precedingDate)}` : ''}`);
+  if (doc.subject) w.paragraph(doc.subject, { size: 10, bold: true }, 4);
+  for (const line of lines) w.paragraph(line, { size: 10 }, 2.5);
+  w.y += 9;
+}
+
+/** Spalte rechts auf der ersten Seite: eigene Angaben, Bank, Steuer, Aufbewahrungshinweis. */
+function drawSidebar(w: Writer, doc: Doc, settings: Settings, accent: string): void {
+  const c = settings.company;
+  let y = 93 * MM;
+  const block = (text: string, o: TextOpts = {}, gap = 0, wrap = false): void => {
+    if (!text.trim()) return;
+    let size = o.size ?? 7.8;
+    if (!wrap) {
+      // Zeilen wie IBAN oder E-Mail sollen nicht umbrechen: lieber die Schrift des Blocks etwas verkleinern.
+      const widest = (): number => {
+        w.pdf.font('regular').fontSize(size);
+        return Math.max(...clean(text).split('\n').map((line) => w.pdf.widthOfString(line)));
+      };
+      while (size > 6 && widest() > SIDE_W - 1) size -= 0.2;
+    }
+    y += w.at(text, SIDE_X, y, { color: MUTED, width: wrap ? SIDE_W : SIDE_W + 30, lineGap: 1.2, ...o, size }) + gap;
+  };
+  const join = (lines: (string | undefined | false)[]): string => lines.filter(Boolean).join('\n');
+  block(c.name, { size: 10, color: accent }, 3, true);
+  block(join([c.tagline, c.contactName !== c.name && c.contactName, ...c.street.split('\n'), `${c.country === 'DE' ? 'D-' : ''}${c.zip} ${c.city}`]), {}, 4);
+  block(join([c.mobile && `M  ${c.mobile}`, c.phone && `T  ${c.phone}`, c.fax && `F  ${c.fax}`]), {}, 8);
+  block(c.email ? `E  ${c.email}` : '', {}, 8);
+  block(c.website ?? '', { size: 8.5, color: accent }, 10);
+  block(join(['Bankverbindung', c.bankName, c.accountHolder && c.accountHolder !== c.name && `Inh. ${c.accountHolder}`]), {}, 6);
+  block(join([c.iban && `IBAN ${formatIban(c.iban)}`, c.bic && `BIC ${c.bic}`]), {}, 16);
+  block(join([c.taxOffice, c.taxNumber && `Steuer Nr. ${c.taxNumber}`, c.vatId && `USt-IdNr. ${c.vatId}`, c.registration]), {}, 10);
+  block(retentionNote(doc, settings.retentionNoteAlways) ?? '', {}, 0, true);
+}
+
+/**
+ * Positionen im Brief-Layout: Text links, Betrag rechts, ohne Tabellenkopf. Menge und Einzelpreis
+ * stehen als Rechenzeile darunter (z. B. "39,25 Std. × 78,00 €"), wenn es nicht einfach eine Pauschale ist.
+ */
+function drawBriefItems(w: Writer, doc: Doc, t: Totals): void {
+  const showVat = doc.vatMode === 'standard' && t.groups.length > 1;
+  const amountW = 82;
+  const textW = w.width - amountW - 10;
+  const all = calcTotals({ ...doc, items: doc.items.map((i) => ({ ...i, optional: false })) }).lines;
+  all.forEach((l, index) => {
+    const it = doc.items[index]!;
+    const optional = !!it.optional;
+    const color = optional ? MUTED : TEXT;
+    const sub: string[] = [];
+    if (it.description) sub.push(it.description);
+    if (it.quantity !== 1 || !['LS', 'C62'].includes(it.unit)) sub.push(`${formatNumber(it.quantity)} ${UNITS[it.unit] ?? it.unit} × ${price(it.unitPrice)} €`);
+    if (l.discount) sub.push(`abzüglich ${percentText(it.discountPercent ?? 0)} Rabatt: −${formatMoney(l.discount)}`);
+    if (showVat) sub.push(`${percentText(l.rate)} Mehrwertsteuer`);
+    const title = optional ? `${it.title} (optional)` : it.title;
+    const titleH = w.height(title, { size: 10, width: textW });
+    const subText = sub.join('\n');
+    const subH = subText ? w.height(subText, { size: 9, width: textW }) + 2 : 0;
+    w.ensure(titleH + subH + 10);
+    const y = w.y;
+    w.at(title, LEFT, y, { size: 10, width: textW, color });
+    if (subText) w.at(subText, LEFT, y + titleH + 2, { size: 9, width: textW, color: MUTED });
+    // Der Betrag steht wie in den bisherigen Rechnungen auf der letzten Zeile der Position.
+    const amount = optional ? `(${formatMoney(l.net)})` : formatMoney(l.net);
+    w.at(amount, w.right - amountW, y + titleH + subH - w.height('0', { size: 10 }), { size: 10, width: amountW, align: 'right', color });
+    w.y = y + titleH + subH + 10;
+  });
+  w.y += 6;
+}
+
+function drawBriefPageNumbers(w: Writer): void {
+  const { pdf } = w;
+  const range = pdf.bufferedPageRange();
+  if (range.count < 2) return;
+  for (let i = 0; i < range.count; i++) {
+    pdf.switchToPage(range.start + i);
+    pdf.page.margins.bottom = 0;
+    w.at(`Seite ${i + 1} von ${range.count}`, LEFT, PAGE_H - 13 * MM, { size: 7, color: MUTED, width: WIDTH, align: 'right' });
   }
 }
 
@@ -411,7 +577,7 @@ export async function buildPdf(doc: Doc, settings: Settings, opts: PdfOptions): 
 
   const pdf: Pdf = new PDFDocument({
     size: 'A4',
-    margins: { top: TOP, bottom: PAGE_H - BOTTOM, left: LEFT, right: PAGE_W - RIGHT },
+    margins: { top: TOP, bottom: settings.layout === 'brief' ? 18 * MM : PAGE_H - BOTTOM, left: LEFT, right: PAGE_W - RIGHT },
     pdfVersion: '1.7',
     subset: 'PDF/A-3b',
     bufferPages: true,
@@ -442,22 +608,36 @@ export async function buildPdf(doc: Doc, settings: Settings, opts: PdfOptions): 
   }
 
   const w = new Writer(pdf);
-  drawHeader(w, doc, c, accent);
+  if (settings.layout === 'brief') {
+    w.right = BRIEF_RIGHT;
+    w.bottom = PAGE_H - 20 * MM;
+    drawBriefHeader(w, doc, c, accent);
+    drawSidebar(w, doc, settings, accent);
+    // Ohne Anrede beginnt die Einleitung als eigener Satz, also mit großem Anfangsbuchstaben.
+    const intro = doc.intro?.trim();
+    if (intro) w.paragraph(intro.charAt(0).toUpperCase() + intro.slice(1), { size: 10 }, 12);
+    drawBriefItems(w, doc, t);
+    drawTotals(w, doc, t, accent, true);
+    w.y += 22;
+    for (const text of closingTexts(doc, t, settings)) w.paragraph(text, { size: 10 }, 16);
+    drawBriefPageNumbers(w);
+  } else {
+    drawHeader(w, doc, c, accent);
+    w.at([title, doc.number ? `Nr. ${doc.number}` : ''].filter(Boolean).join(' '), LEFT, w.y, { size: 15, bold: true, color: accent });
+    w.y += 22;
+    if (doc.subject) w.paragraph(doc.subject, { size: 10.5, bold: true }, 3);
+    if (doc.project) w.paragraph(`Bauvorhaben: ${doc.project}`, { size: 9.5, color: MUTED }, 3);
+    w.y += 8;
 
-  w.at([title, doc.number ? `Nr. ${doc.number}` : ''].filter(Boolean).join(' '), LEFT, w.y, { size: 15, bold: true, color: accent });
-  w.y += 22;
-  if (doc.subject) w.paragraph(doc.subject, { size: 10.5, bold: true }, 3);
-  if (doc.project) w.paragraph(`Bauvorhaben: ${doc.project}`, { size: 9.5, color: MUTED }, 3);
-  w.y += 8;
+    w.paragraph('Sehr geehrte Damen und Herren,');
+    if (doc.intro?.trim()) w.paragraph(doc.intro.trim(), {}, 12);
 
-  w.paragraph('Sehr geehrte Damen und Herren,');
-  if (doc.intro?.trim()) w.paragraph(doc.intro.trim(), {}, 12);
+    drawItems(w, doc, t, accent);
+    drawTotals(w, doc, t, accent);
+    for (const text of closingTexts(doc, t, settings)) w.paragraph(text, {}, 9);
 
-  drawItems(w, doc, t, accent);
-  drawTotals(w, doc, t, accent);
-  for (const text of closingTexts(doc, t, c)) w.paragraph(text, {}, 9);
-
-  drawFooters(w, c);
+    drawFooters(w, c);
+  }
 
   if (opts.xml) {
     const profile = PROFILES[settings.profile];

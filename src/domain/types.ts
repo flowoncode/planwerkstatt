@@ -44,19 +44,25 @@ export interface Company extends Address {
   tagline?: string;
   contactName?: string;
   phone?: string;
+  mobile?: string;
+  fax?: string;
   email: string;
   website?: string;
   /** Steuernummer (mindestens eine von taxNumber / vatId ist Pflicht) */
   taxNumber?: string;
   /** Umsatzsteuer-Identifikationsnummer, z. B. DE123456789 */
   vatId?: string;
+  /** Zuständiges Finanzamt, z. B. "Finanzamt Biberach" (erscheint bei der Steuernummer) */
+  taxOffice?: string;
+  /** Ort für die Datumszeile im Brief-Layout, z. B. "Birkenhard"; leer = Ort der Anschrift */
+  place?: string;
   /** Kammer-Eintrag o. Ä. für die Fußzeile */
   registration?: string;
   bankName?: string;
   iban: string;
   bic?: string;
   accountHolder?: string;
-  /** Logo als Data-URL (PNG oder JPEG), optional */
+  /** Logo als Data-URL (PNG), optional. Im Brief-Layout der Briefkopf über die ganze Breite. */
   logo?: string;
 }
 
@@ -180,7 +186,7 @@ export interface Doc {
    * Eigene Stammdaten, Profil und Farbe zum Zeitpunkt des Ausstellens (ohne Logo). Damit sieht ein
    * später neu erzeugtes PDF so aus wie das Original, auch nach Umzug oder Bankwechsel.
    */
-  issuer?: { company: Omit<Company, 'logo'>; profile: EInvoiceProfile; accentColor: string };
+  issuer?: { company: Omit<Company, 'logo'>; profile: EInvoiceProfile; accentColor: string; layout?: DocLayout; retentionNoteAlways?: boolean };
   createdAt: string;
   updatedAt: string;
 }
@@ -196,6 +202,7 @@ export interface CatalogItem {
 }
 
 export type EInvoiceProfile = 'en16931' | 'xrechnung';
+export type DocLayout = 'klassisch' | 'brief';
 
 export interface Settings {
   company: Company;
@@ -216,6 +223,13 @@ export interface Settings {
   outroOffer: string;
   /** Akzentfarbe im PDF als Hex, z. B. #1f3a5f */
   accentColor: string;
+  /**
+   * Aufbau der Belege: 'klassisch' mit Tabelle und Fußzeile, 'brief' wie ein Geschäftsbrief mit
+   * Briefkopf über die ganze Breite und den eigenen Angaben in einer Spalte rechts.
+   */
+  layout: DocLayout;
+  /** Hinweis auf die Aufbewahrungspflicht auf jeder Rechnung statt nur bei Privatkunden */
+  retentionNoteAlways: boolean;
 }
 
 /** Vollständiger Datenbestand; genau so liegt er als daten.json im Datenordner. */

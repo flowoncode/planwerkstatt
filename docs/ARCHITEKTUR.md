@@ -106,7 +106,7 @@ Die Oberfläche greift nur über `domain/actions.ts` und den Zustand aus `storag
 
 - **Neues Feld im Datenmodell:** in `types.ts` ergänzen, Voreinstellung in `defaults.ts`, bei Bedarf `SCHEMA_VERSION` erhöhen und in `migrate()` einen Schritt hinzufügen. Alte Datendateien bleiben lesbar.
 - **Anderes Ausgabeformat** (UBL-XRechnung, EN 16931-1:2026, ZUGFeRD EXTENDED): ein weiterer Schreiber neben `cii.ts`, der dieselben `calcTotals`-Ergebnisse verwendet, plus ein Eintrag in `PROFILES`.
-- **Anderes Layout:** nur `pdf.ts`.
+- **Anderes Layout:** nur `pdf.ts`. Dort gibt es zwei Layouts (`Settings.layout`): `klassisch` und `brief` (Funktionen `drawBrief…` und `drawSidebar`). Die E-Rechnungs-XML ist vom Layout unabhängig.
 - **Weitere Belegarten** (Mahnung, Auftragsbestätigung): `DocKind`/`InvoiceType` erweitern, Titel in `labels.ts`, Texte in `pdf.ts`.
 - **Mehrere Nutzer oder Geräte:** `storage/store.ts` ist die einzige Stelle, die weiß, wo Daten liegen. Ein Server- oder Sync-Speicher ersetzt dieses Modul, ohne Fachlogik oder Oberfläche zu berühren.
 
@@ -114,7 +114,7 @@ Die Oberfläche greift nur über `domain/actions.ts` und den Zustand aus `storag
 
 Eine unabhängige Prüfung am 03.12.2026 hat Lücken in Speicherung und Eingabeprüfung gefunden; sie sind behoben und als Tests festgehalten (`tests/storage.test.ts`, Fälle in `tests/domain.test.ts`). Die Eingabeprüfung (`domain/validate.ts`) sperrt alles, was eine formal ungültige E-Rechnung ergäbe: USt-IdNr. ohne Ländercode, IBAN mit falscher Prüfziffer, Rabatt außerhalb 0 bis 100 %, unvollständiges Skonto, fehlende Fälligkeit, mehr als vier Nachkommastellen. Zeichen, die die PDF-Schrift nicht kennt, werden ersetzt (`clean` in `pdf.ts`), weil PDF/A sie verbietet.
 
-`scripts/validate-samples.sh` erzeugt zehn Beispielrechnungen (Standard, Rabatt und Skonto, mehrere Steuersätze über mehrere Seiten, Kleinunternehmer, Reverse Charge, Abschlag, Schluss, Storno, XRechnung, Minimalangaben) und prüft jede als PDF und als XML mit Mustang, veraPDF und dem KoSIT-Validator. Nach jeder Änderung an `cii.ts`, `pdf.ts` oder `calc.ts` muss dieser Lauf bestehen.
+`scripts/validate-samples.sh` erzeugt vierzehn Beispielrechnungen (vier davon im Brief-Layout; Standard, Rabatt und Skonto, mehrere Steuersätze über mehrere Seiten, Kleinunternehmer, Reverse Charge, Abschlag, Schluss, Storno, XRechnung, Minimalangaben) und prüft jede als PDF und als XML mit Mustang, veraPDF und dem KoSIT-Validator. Nach jeder Änderung an `cii.ts`, `pdf.ts` oder `calc.ts` muss dieser Lauf bestehen.
 
 ## Bekannte Grenzen
 

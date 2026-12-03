@@ -30,6 +30,8 @@ In Safari und Firefox läuft die App nur im Notbetrieb: Sie speichert dort aussc
 
 Die Oberfläche folgt dem Auftritt der Planwerkstatt Knorr: dunkle Seitenleiste mit Logo, Grün als Akzent, Überschriften in Literata. Farben und Schriften stehen oben in `src/ui/styles.css`, das Logo als Vektorgrafik in `src/ui/components/Logo.tsx`, das Startbild in `src/ui/splash.tsx`. Das Logo ist Eigentum der Planwerkstatt Knorr und nicht Teil der freien Bestandteile dieses Projekts.
 
+Für die Belege gibt es zwei Layouts (Einstellungen, „PDF und E-Rechnung“): „Klassisch“ mit Tabelle und Fußzeile sowie „Brief“ nach den bisherigen Rechnungen der Planwerkstatt, mit Briefkopf über die ganze Breite, den Positionen als Text mit Betrag und einer Spalte rechts für Anschrift, Bank und Steuerangaben. Der Briefkopf ist das hochgeladene Logo. Stammdaten wie Bankverbindung und Steuernummer stehen nur in der Datei `daten.json` im Datenordner der Anwenderin, nie in diesem Repository.
+
 ## Entwicklung
 
 Voraussetzung: Node.js 22 oder neuer.

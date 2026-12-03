@@ -2,17 +2,22 @@ import { useState } from 'preact/hooks';
 import { saveSettings } from '../../domain/actions';
 import { today } from '../../domain/calc';
 import { counterKey } from '../../domain/numbering';
-import type { Company, DocKind, EInvoiceProfile, Settings } from '../../domain/types';
+import type { Company, DocKind, DocLayout, EInvoiceProfile, Settings } from '../../domain/types';
 import { pickFile } from '../../storage/fs';
 import { connectFolder, disconnectFolder, exportDatabase, importDatabase, unlockFolder } from '../../storage/store';
 import { ConfirmDialog } from '../components/Dialog';
-import { NumberField, SelectField, TextArea, TextField } from '../components/fields';
+import { Checkbox, NumberField, SelectField, TextArea, TextField } from '../components/fields';
 import { VAT_OPTIONS } from '../components/ItemsEditor';
 import { CompanyForm, NumberPatternFields, TaxModeChoice } from '../components/settingsForms';
 import { guarded, showToast } from '../toast';
 import { useStore } from '../useStore';
 
-const MAX_LOGO_BYTES = 300 * 1024;
+const MAX_LOGO_BYTES = 1024 * 1024;
+
+const LAYOUTS: ReadonlyArray<readonly [DocLayout, string, string]> = [
+  ['klassisch', 'Klassisch', 'Tabelle mit Positionen, Angaben zum Büro in der Fußzeile. Das Logo steht klein oben rechts.'],
+  ['brief', 'Brief', 'Briefkopf über die ganze Breite, Positionen als Text mit Betrag, Angaben zum Büro in einer Spalte rechts.'],
+];
 
 const PROFILES: ReadonlyArray<readonly [EInvoiceProfile, string, string]> = [
   ['en16931', 'ZUGFeRD (EN 16931)', 'PDF mit eingebetteter E-Rechnung – für Unternehmen und Privatkunden die übliche Wahl.'],
@@ -82,6 +87,23 @@ export function SettingsPage() {
             </label>
           ))}
         </fieldset>
+        <fieldset class="choice">
+          <legend>Aussehen der Belege</legend>
+          {LAYOUTS.map(([layout, label, text]) => (
+            <label key={layout} class="choice-option">
+              <input type="radio" name="layout" checked={settings.layout === layout} onChange={() => saveSettings({ layout })} />
+              <span>
+                <strong>{label}</strong>
+                <small>{text}</small>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <Checkbox
+          label="Hinweis zur Aufbewahrung (zwei Jahre) auf jeder Rechnung, nicht nur bei Privatpersonen"
+          checked={settings.retentionNoteAlways}
+          onChange={(retentionNoteAlways) => saveSettings({ retentionNoteAlways })}
+        />
         <div class="form-grid">
           <TextField label="Akzentfarbe im PDF" type="color" class="span-2" value={settings.accentColor} onInput={(accentColor) => saveSettings({ accentColor })} />
         </div>
@@ -114,11 +136,11 @@ function Logo({ company }: { company: Company }) {
     const file = await pickFile('image/png,image/jpeg');
     if (!file) return;
     if (!['image/png', 'image/jpeg'].includes(file.type)) throw new Error('Bitte eine PNG- oder JPEG-Datei wählen.');
-    if (file.size > MAX_LOGO_BYTES) throw new Error('Das Logo ist zu groß. Bitte eine Datei mit höchstens 300 KB wählen.');
+    if (file.size > MAX_LOGO_BYTES) throw new Error('Das Logo ist zu groß. Bitte eine Datei mit höchstens 1 MB wählen.');
     // Über eine Zeichenfläche neu kodieren: Das ergibt immer ein RGB-Bild. Ein CMYK-JPEG aus der
     // Druckvorstufe würde das PDF/A-3 ungültig machen (veraPDF 6.2.4.3).
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 900 / bitmap.width);
+    const scale = Math.min(1, 2000 / bitmap.width);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -138,7 +160,7 @@ function Logo({ company }: { company: Company }) {
           Entfernen
         </button>
       )}
-      <span class="muted small">PNG oder JPEG, höchstens 300 KB</span>
+      <span class="muted small">PNG oder JPEG, höchstens 1 MB. Im Brief-Layout ist das der Briefkopf über die ganze Breite.</span>
     </div>
   );
 }

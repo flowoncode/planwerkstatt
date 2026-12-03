@@ -193,7 +193,7 @@ export function buildCii(doc: Doc, settings: Settings): string {
           .join('; '),
     );
   }
-  const retention = retentionNote(doc);
+  const retention = retentionNote(doc, settings.retentionNoteAlways);
   if (retention) notes.push(retention);
   const terms = paymentTermsText(doc, t);
   const isPeriod = !!doc.serviceFrom && !!doc.serviceTo && doc.serviceTo !== doc.serviceFrom;

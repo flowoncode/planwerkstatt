@@ -16,6 +16,8 @@ export function defaultSettings(): Settings {
     introOffer: 'vielen Dank für Ihre Anfrage. Gerne biete ich Ihnen folgende Leistungen an:',
     outroOffer: 'Ich freue mich auf Ihre Rückmeldung.',
     accentColor: '#1f3a5f',
+    layout: 'klassisch',
+    retentionNoteAlways: false,
   };
 }
 

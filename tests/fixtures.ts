@@ -34,6 +34,26 @@ export function settings(patch: Partial<Settings> = {}): Settings {
   };
 }
 
+/** Einstellungen im Brief-Layout mit Briefkopf, Spalte rechts und Aufbewahrungshinweis auf jeder Rechnung. */
+export function brief(patch: Partial<Settings> = {}): Settings {
+  const s = settings();
+  return {
+    ...s,
+    layout: 'brief',
+    retentionNoteAlways: true,
+    accentColor: '#88ba2e',
+    company: {
+      ...s.company,
+      mobile: '+49 170 1234567',
+      fax: '+49 711 1234568',
+      taxOffice: 'Finanzamt Stuttgart',
+      place: 'Bad Cannstatt',
+      logo: `data:image/png;base64,${readFileSync('tests/briefkopf.png').toString('base64')}`,
+    },
+    ...patch,
+  };
+}
+
 export const customer = (patch: Partial<Customer> = {}): Customer => ({
   id: 'k1',
   number: 'K-1001',
@@ -136,6 +156,19 @@ export function samples(): Record<string, [Doc, Settings]> {
       settings(),
     ],
     xrechnung: [invoice({ number: 'RE-2026-0010', skontoPercent: 2, skontoDays: 10 }), settings({ profile: 'xrechnung' })],
+    brief: [
+      invoice({ number: '26-1041', subject: '', project: 'Umbau Wohnhaus Müller, Am Weißen Stein 5', orderReference: undefined, intro: '', outro: 'Herzlichen Dank für Ihren Auftrag, bei weiteren Fragen stehe ich Ihnen gerne zur Verfügung.', customer: customer({ number: undefined, buyerReference: undefined, isPrivate: true }), items: [item(1, { title: 'Planungsleistungen nach Aufwand', quantity: 39.25, unit: 'HUR', unitPrice: 78 })] }),
+      brief(),
+    ],
+    brief_pauschal_ohne_logo: [
+      invoice({ number: '26-1042', subject: '', intro: '', customer: customer({ number: undefined, buyerReference: undefined }), items: [item(1, { title: 'Bauantrag, Pauschal', unitPrice: 2500 })] }),
+      brief({ company: { ...brief().company, logo: undefined } }),
+    ],
+    brief_mehrseitig: [invoice({ number: '26-1043', items: many, serviceTo: undefined, skontoPercent: 2, skontoDays: 7 }), brief()],
+    brief_schluss: [
+      invoice({ number: '26-1044', invoiceType: 'schluss', subject: 'Schlussrechnung Leistungsphasen 1–3', prepaid: [{ number: '26-1040', date: '2026-10-01', gross: 899640, tax: 143640, paid: 899640 }] }),
+      brief(),
+    ],
     minimal: [
       invoice({
         number: 'RE-2026-0011',

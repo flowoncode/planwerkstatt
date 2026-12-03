@@ -31,10 +31,14 @@ export function CompanyForm({ company, onChange, compact }: CompanyFormProps) {
       {!compact && text('contactName', 'Ansprechpartner/in', { class: 'span-3' })}
       {text('email', 'E-Mail', { type: 'email', class: 'span-3' })}
       {text('phone', 'Telefon', { type: 'tel', class: 'span-3' })}
+      {!compact && text('mobile', 'Mobil', { type: 'tel', class: 'span-3' })}
+      {!compact && text('fax', 'Fax', { type: 'tel', class: 'span-3' })}
       {!compact && text('website', 'Webseite', { class: 'span-3' })}
       {!compact && text('registration', 'Kammer-Eintrag (Fußzeile)', { class: 'span-3', placeholder: 'z. B. Architektenkammer NRW, Nr. 12345' })}
       {text('taxNumber', 'Steuernummer', { class: 'span-3' })}
       {text('vatId', 'USt-IdNr.', { class: 'span-3', placeholder: 'DE123456789' })}
+      {!compact && text('taxOffice', 'Finanzamt', { class: 'span-3', placeholder: 'z. B. Finanzamt Biberach' })}
+      {!compact && text('place', 'Ort in der Datumszeile', { class: 'span-3', hint: 'Nur im Brief-Layout; leer = Ort der Anschrift.' })}
       {text('iban', 'IBAN', { class: 'span-3' })}
       {text('bic', 'BIC', { class: 'span-3' })}
       {text('bankName', 'Bank', { class: 'span-3' })}

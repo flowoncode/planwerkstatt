@@ -275,7 +275,13 @@ export async function issueDoc(id: string): Promise<{ doc: Doc; pdf: Uint8Array;
     candidate.issuedAt = now();
     candidate.updatedAt = now();
     const { logo: _logo, ...company } = db.settings.company;
-    candidate.issuer = { company: structuredClone(company), profile: db.settings.profile, accentColor: db.settings.accentColor };
+    candidate.issuer = {
+      company: structuredClone(company),
+      profile: db.settings.profile,
+      accentColor: db.settings.accentColor,
+      layout: db.settings.layout,
+      retentionNoteAlways: db.settings.retentionNoteAlways,
+    };
 
     const { pdf, xml } = await renderDocument(candidate, db.settings);
     const pdfPath = await saveDocumentFile(documentPath(candidate, 'pdf'), pdf, { mime: 'application/pdf' });
@@ -307,7 +313,8 @@ export async function issueDoc(id: string): Promise<{ doc: Doc; pdf: Uint8Array;
 function settingsFor(doc: Doc): Settings {
   const { settings } = getState().db;
   if (doc.status === 'entwurf' || !doc.issuer) return settings;
-  return { ...settings, ...doc.issuer, company: { ...doc.issuer.company, logo: settings.company.logo } };
+  const { layout = settings.layout, retentionNoteAlways = settings.retentionNoteAlways, ...issuer } = doc.issuer;
+  return { ...settings, ...issuer, layout, retentionNoteAlways, company: { ...issuer.company, logo: settings.company.logo } };
 }
 
 /** PDF eines Belegs erzeugen, ohne etwas zu verändern (Vorschau bzw. erneuter Export). */
