@@ -429,7 +429,7 @@ function drawBriefHeader(w: Writer, doc: Doc, c: Company, accent: string): void 
   let drawn = false;
   if (c.logo) {
     try {
-      pdf.image(c.logo, LEFT, 15 * MM, { fit: [PAGE_W - 15 * MM - LEFT, 31 * MM], valign: 'center' });
+      pdf.image(c.logo, LEFT, 10 * MM, { fit: [PAGE_W - 8 * MM - LEFT, 36 * MM], valign: 'center' });
       drawn = true;
     } catch {
       /* unlesbarer Briefkopf wird durch den Namen ersetzt */
