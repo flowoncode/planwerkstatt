@@ -169,6 +169,10 @@ export function samples(): Record<string, [Doc, Settings]> {
       invoice({ number: '26-1044', invoiceType: 'schluss', subject: 'Schlussrechnung Leistungsphasen 1–3', prepaid: [{ number: '26-1040', date: '2026-10-01', gross: 899640, tax: 143640, paid: 899640 }] }),
       brief(),
     ],
+    brief_storno: [
+      invoice({ number: '26-1045', invoiceType: 'storno', subject: 'Storno zu Rechnung 26-1041', precedingNumber: '26-1041', precedingDate: '2026-12-02', intro: 'hiermit storniere ich die Rechnung 26-1041 vollständig.', outro: '' }),
+      brief(),
+    ],
     minimal: [
       invoice({
         number: 'RE-2026-0011',

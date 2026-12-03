@@ -114,7 +114,7 @@ Die Oberfläche greift nur über `domain/actions.ts` und den Zustand aus `storag
 
 Eine unabhängige Prüfung am 03.12.2026 hat Lücken in Speicherung und Eingabeprüfung gefunden; sie sind behoben und als Tests festgehalten (`tests/storage.test.ts`, Fälle in `tests/domain.test.ts`). Die Eingabeprüfung (`domain/validate.ts`) sperrt alles, was eine formal ungültige E-Rechnung ergäbe: USt-IdNr. ohne Ländercode, IBAN mit falscher Prüfziffer, Rabatt außerhalb 0 bis 100 %, unvollständiges Skonto, fehlende Fälligkeit, mehr als vier Nachkommastellen. Zeichen, die die PDF-Schrift nicht kennt, werden ersetzt (`clean` in `pdf.ts`), weil PDF/A sie verbietet.
 
-`scripts/validate-samples.sh` erzeugt vierzehn Beispielrechnungen (vier davon im Brief-Layout; Standard, Rabatt und Skonto, mehrere Steuersätze über mehrere Seiten, Kleinunternehmer, Reverse Charge, Abschlag, Schluss, Storno, XRechnung, Minimalangaben) und prüft jede als PDF und als XML mit Mustang, veraPDF und dem KoSIT-Validator. Nach jeder Änderung an `cii.ts`, `pdf.ts` oder `calc.ts` muss dieser Lauf bestehen.
+`scripts/validate-samples.sh` erzeugt fünfzehn Beispielrechnungen (fünf davon im Brief-Layout; Standard, Rabatt und Skonto, mehrere Steuersätze über mehrere Seiten, Kleinunternehmer, Reverse Charge, Abschlag, Schluss, Storno, XRechnung, Minimalangaben) und prüft jede als PDF und als XML mit Mustang, veraPDF und dem KoSIT-Validator. Nach jeder Änderung an `cii.ts`, `pdf.ts` oder `calc.ts` muss dieser Lauf bestehen.
 
 ## Bekannte Grenzen
 

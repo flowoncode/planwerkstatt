@@ -91,6 +91,17 @@ const clean = (s: string): string => {
   return out;
 };
 /** Reine Zahlen und Beträge dürfen nicht mitten in der Zahl umbrechen. */
+/**
+ * Stornorechnung: Mengen und Beträge erscheinen im PDF mit Minuszeichen. In der E-Rechnung bleiben sie
+ * positiv, dort sagt die Belegart 381 (Gutschrift), dass der Betrag zurückgenommen wird.
+ */
+let negate = false;
+const money = (n: number, withSymbol = true): string => {
+  const v = negate ? -n : n;
+  return v < 0 ? `−${formatMoney(-v, withSymbol)}` : formatMoney(v, withSymbol);
+};
+const quantity = (n: number): string => (negate && n > 0 ? `−${formatNumber(n)}` : formatNumber(n));
+
 const isFigure = (s: string): boolean => /^[−(-]?[\d.]+(,\d+)?( ?[€%])?\)?$/.test(s.trim());
 
 /** Brief-Layout: Der Text endet bei 140 mm, rechts daneben steht ab 156 mm die Spalte mit den eigenen Angaben. */
@@ -273,7 +284,7 @@ function drawItems(w: Writer, doc: Doc, t: Totals, accent: string): void {
     const title = optional ? `${it.title} (optional)` : it.title;
     const titleH = w.height(title, { bold: true, width: textCol.width });
     const descH = it.description ? w.height(it.description, { size: 8.5, width: textCol.width }) + 1.5 : 0;
-    const discText = l.discount ? `abzüglich ${percentText(it.discountPercent ?? 0)} Rabatt: −${formatMoney(l.discount)}` : '';
+    const discText = l.discount ? `abzüglich ${percentText(it.discountPercent ?? 0)} Rabatt: ${money(-l.discount)}` : '';
     const discH = discText ? w.height(discText, { size: 8.5, width: textCol.width }) + 1.5 : 0;
     const rowH = titleH + descH + discH;
     if (w.ensure(rowH + 8)) drawTableHead(w, cols, accent);
@@ -284,11 +295,11 @@ function drawItems(w: Writer, doc: Doc, t: Totals, accent: string): void {
     w.at(title, textCol.x, y, { bold: true, width: textCol.width, color });
     if (it.description) w.at(it.description, textCol.x, y + titleH + 1.5, { size: 8.5, width: textCol.width, color: MUTED });
     if (discText) w.at(discText, textCol.x, y + titleH + descH + 1.5, { size: 8.5, width: textCol.width, color: MUTED });
-    w.at(formatNumber(it.quantity), col('qty').x, y, { width: col('qty').width, align: 'right', color });
+    w.at(quantity(it.quantity), col('qty').x, y, { width: col('qty').width, align: 'right', color });
     w.at(UNITS[it.unit] ?? it.unit, col('unit').x, y, { width: col('unit').width, color });
     w.at(price(it.unitPrice), col('price').x, y, { width: col('price').width, align: 'right', color });
     if (showVat) w.at(percentText(l.rate), col('vat').x, y, { width: col('vat').width, align: 'right', color });
-    w.at(optional ? `(${formatMoney(l.net, false)})` : formatMoney(l.net, false), col('total').x, y, { width: col('total').width, align: 'right', color });
+    w.at(optional ? `(${money(l.net, false)})` : money(l.net, false), col('total').x, y, { width: col('total').width, align: 'right', color });
     w.y = y + rowH + 5;
     w.rule(w.y - 1);
     w.y += 4;
@@ -300,20 +311,20 @@ function drawTotals(w: Writer, doc: Doc, t: Totals, accent: string, brief = fals
   const rows: Row[] = [];
   const noVat = doc.vatMode !== 'standard';
   if (t.allowanceTotal) {
-    rows.push({ label: 'Zwischensumme', value: formatMoney(t.lineTotal) });
-    rows.push({ label: `Nachlass ${percentText(doc.discountPercent ?? 0)}`, value: `−${formatMoney(t.allowanceTotal)}` });
+    rows.push({ label: 'Zwischensumme', value: money(t.lineTotal) });
+    rows.push({ label: `Nachlass ${percentText(doc.discountPercent ?? 0)}`, value: `${money(-t.allowanceTotal)}` });
   }
   if (noVat) {
-    rows.push({ label: 'Gesamtbetrag', value: formatMoney(t.gross), bold: true, ruleAbove: !!t.allowanceTotal });
+    rows.push({ label: 'Gesamtbetrag', value: money(t.gross), bold: true, ruleAbove: !!t.allowanceTotal });
   } else {
     // Im Brief-Layout steht der Nettobetrag bei einer einzigen Position schon direkt darüber.
-    if (!brief || doc.items.filter((i) => !i.optional).length > 1 || t.allowanceTotal) rows.push({ label: 'Nettobetrag', value: formatMoney(t.net) });
+    if (!brief || doc.items.filter((i) => !i.optional).length > 1 || t.allowanceTotal) rows.push({ label: 'Nettobetrag', value: money(t.net) });
     for (const g of t.groups) {
-      const basis = t.groups.length > 1 ? ` auf ${formatMoney(g.basis)}` : '';
-      rows.push({ label: `${brief ? `${percentText(g.rate)} Mehrwertsteuer` : `Umsatzsteuer ${percentText(g.rate)}`}${basis}`, value: formatMoney(g.tax), ruleAbove: brief && g === t.groups[0] });
+      const basis = t.groups.length > 1 ? ` auf ${money(g.basis)}` : '';
+      rows.push({ label: `${brief ? `${percentText(g.rate)} Mehrwertsteuer` : `Umsatzsteuer ${percentText(g.rate)}`}${basis}`, value: money(g.tax), ruleAbove: brief && g === t.groups[0] });
     }
     const totalLabel = doc.kind === 'rechnung' ? (brief ? 'Rechnungsbetrag brutto' : 'Rechnungsbetrag') : brief ? 'Gesamtbetrag brutto' : 'Gesamtbetrag';
-    rows.push({ label: totalLabel, value: formatMoney(t.gross), bold: true, ruleAbove: true });
+    rows.push({ label: totalLabel, value: money(t.gross), bold: true, ruleAbove: true });
   }
   if (doc.prepaid?.length) {
     for (const p of doc.prepaid) {
@@ -498,7 +509,12 @@ function drawSidebar(w: Writer, doc: Doc, settings: Settings, accent: string): v
         w.pdf.font('regular').fontSize(size);
         return Math.max(...clean(text).split('\n').map((line) => w.pdf.widthOfString(line)));
       };
-      while (size > 6 && widest() > SIDE_W - 1) size -= 0.2;
+      while (size > 6.6 && widest() > SIDE_W - 1) size -= 0.2;
+      // Passt eine Zeile auch verkleinert nicht (z. B. eine lange Berufsbezeichnung), wird doch umbrochen.
+      if (widest() > SIDE_W - 1) {
+        size = o.size ?? 7.8;
+        wrap = true;
+      }
     }
     y += w.at(text, SIDE_X, y, { color: MUTED, width: wrap ? SIDE_W : SIDE_W + 30, lineGap: 1.2, ...o, size }) + gap;
   };
@@ -529,8 +545,8 @@ function drawBriefItems(w: Writer, doc: Doc, t: Totals): void {
     const color = optional ? MUTED : TEXT;
     const sub: string[] = [];
     if (it.description) sub.push(it.description);
-    if (it.quantity !== 1 || !['LS', 'C62'].includes(it.unit)) sub.push(`${formatNumber(it.quantity)} ${UNITS[it.unit] ?? it.unit} × ${price(it.unitPrice)} €`);
-    if (l.discount) sub.push(`abzüglich ${percentText(it.discountPercent ?? 0)} Rabatt: −${formatMoney(l.discount)}`);
+    if (it.quantity !== 1 || !['LS', 'C62'].includes(it.unit)) sub.push(`${quantity(it.quantity)} ${UNITS[it.unit] ?? it.unit} × ${price(it.unitPrice)} €`);
+    if (l.discount) sub.push(`abzüglich ${percentText(it.discountPercent ?? 0)} Rabatt: ${money(-l.discount)}`);
     if (showVat) sub.push(`${percentText(l.rate)} Mehrwertsteuer`);
     const title = optional ? `${it.title} (optional)` : it.title;
     const titleH = w.height(title, { size: 10, width: textW });
@@ -541,7 +557,7 @@ function drawBriefItems(w: Writer, doc: Doc, t: Totals): void {
     w.at(title, LEFT, y, { size: 10, width: textW, color });
     if (subText) w.at(subText, LEFT, y + titleH + 2, { size: 9, width: textW, color: MUTED });
     // Der Betrag steht wie in den bisherigen Rechnungen auf der letzten Zeile der Position.
-    const amount = optional ? `(${formatMoney(l.net)})` : formatMoney(l.net);
+    const amount = optional ? `(${money(l.net)})` : money(l.net);
     w.at(amount, w.right - amountW, y + titleH + subH - w.height('0', { size: 10 }), { size: 10, width: amountW, align: 'right', color });
     w.y = y + titleH + subH + 10;
   });
@@ -572,6 +588,7 @@ export async function buildPdf(doc: Doc, settings: Settings, opts: PdfOptions): 
   const c = settings.company;
   const accent = /^#[0-9a-f]{6}$/i.test(settings.accentColor) ? settings.accentColor : '#1f3a5f';
   const t = calcTotals(doc);
+  negate = doc.invoiceType === 'storno';
   const title = docTitle(doc);
   const now = new Date();
 
