@@ -3,6 +3,7 @@ import { saveSettings } from '../../domain/actions';
 import { pickFile } from '../../storage/fs';
 import { connectFolder, getState, importDatabase, unlockFolder } from '../../storage/store';
 import { CompanyForm, NumberPatternFields, TaxModeChoice } from '../components/settingsForms';
+import { InstallButton } from '../install';
 import { guarded } from '../toast';
 import { useStore } from '../useStore';
 
@@ -35,6 +36,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           ))}
         </ol>
 
+        {step === 0 && <InstallButton variant="card" />}
         {step === 0 && <FolderStep onNext={() => setStep(1)} />}
 
         {step === 1 && (

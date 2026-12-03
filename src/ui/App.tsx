@@ -10,6 +10,7 @@ import { DocList } from './pages/DocList';
 import { DocPage } from './pages/DocPage';
 import { Onboarding } from './pages/Onboarding';
 import { SettingsPage } from './pages/Settings';
+import { InstallButton } from './install';
 import { navigate, useRoute } from './router';
 import { applyUpdate, subscribeUpdate, updateAvailable } from './serviceWorker';
 import { dismissToast, getToasts, guarded, subscribeToasts } from './toast';
@@ -70,6 +71,7 @@ function Shell() {
             </li>
           ))}
         </ul>
+        <InstallButton variant="compact" />
         <UpdateNotice />
         <StorageStatus />
       </nav>
