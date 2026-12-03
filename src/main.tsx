@@ -3,6 +3,7 @@ import { flush, getState, init } from './storage/store';
 import { App } from './ui/App';
 import { flushPendingEdits } from './ui/autosave';
 import { registerServiceWorker } from './ui/serviceWorker';
+import { showSplash } from './ui/splash';
 import './ui/styles.css';
 
 // Schutz vor Datenverlust: offene Eingaben übernehmen und Schreibvorgänge abschließen.
@@ -19,6 +20,7 @@ window.addEventListener('beforeunload', (e) => {
   if (status === 'pending' || status === 'saving') e.preventDefault();
 });
 
+showSplash();
 render(<App />, document.getElementById('app')!);
 void init();
 if (import.meta.env.PROD) registerServiceWorker();

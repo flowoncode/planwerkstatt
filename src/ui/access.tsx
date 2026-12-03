@@ -7,6 +7,7 @@
  * Die erlaubten Adressen werden beim Build als SHA-256-Werte eingetragen
  * (ZUGANG_EMAILS, siehe vite.config.ts). Ohne Einträge gibt es keine Abfrage.
  */
+import { Logo } from './components/Logo';
 import { useState } from 'preact/hooks';
 
 declare const __ACCESS_HASHES__: string[];
@@ -52,7 +53,9 @@ export function AccessGate({ onUnlocked }: { onUnlocked: () => void }) {
   return (
     <div class="onboarding">
       <form class="onboarding-card" onSubmit={submit}>
-        <p class="brand">Rechnungen</p>
+        <p class="brand">
+          <Logo />
+        </p>
         <h1>Anmelden</h1>
         <p class="muted">Bitte geben Sie Ihre E-Mail-Adresse ein. Das ist nur einmal auf diesem Gerät nötig.</p>
         <div class="field">

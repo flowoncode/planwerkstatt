@@ -26,6 +26,10 @@ Die App funktioniert danach auch ohne Internet. Auf einem neuen Rechner genügt 
 
 In Safari und Firefox läuft die App ebenfalls, speichert dort aber nur im Browser; gesichert wird von Hand über „Daten sichern“.
 
+## Erscheinungsbild
+
+Die Oberfläche folgt dem Auftritt der Planwerkstatt Knorr: dunkle Seitenleiste mit Logo, Grün als Akzent, Überschriften in Literata. Farben und Schriften stehen oben in `src/ui/styles.css`, das Logo als Vektorgrafik in `src/ui/components/Logo.tsx`, das Startbild in `src/ui/splash.tsx`. Das Logo ist Eigentum der Planwerkstatt Knorr und nicht Teil der freien Bestandteile dieses Projekts.
+
 ## Entwicklung
 
 Voraussetzung: Node.js 22 oder neuer.
@@ -76,4 +80,4 @@ erzeugt zehn Beispielrechnungen in `out/samples/` und prüft sie mit Mustang, ve
 
 ## Lizenzen
 
-Die eingebettete Schrift Inter steht unter der SIL Open Font License (`src/einvoice/fonts/OFL.txt`). pdfkit und Preact stehen unter der MIT-Lizenz.
+Die eingebettete Schrift Inter steht unter der SIL Open Font License (`src/einvoice/fonts/OFL.txt`). Die Überschriften der Oberfläche nutzen Literata, ebenfalls unter der SIL Open Font License (`src/ui/fonts/Literata-OFL.txt`). pdfkit und Preact stehen unter der MIT-Lizenz.

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { resolveConflict } from '../storage/store';
 import { AccessGate, isUnlocked } from './access';
 import { Dialog } from './components/Dialog';
+import { Logo } from './components/Logo';
 import { StorageStatus } from './components/StorageStatus';
 import { Catalog } from './pages/Catalog';
 import { CustomerPage, Customers } from './pages/Customers';
@@ -42,7 +43,7 @@ export function App() {
   }
 
   if (!unlocked) return <AccessGate onUnlocked={() => setUnlocked(true)} />;
-  if (!ready || onboarding === null) return <div class="splash">Rechnungen wird geladen…</div>;
+  if (!ready || onboarding === null) return <div class="loading">Rechnungen wird geladen…</div>;
   return (
     <>
       {onboarding ? (
@@ -71,7 +72,10 @@ function Shell() {
   return (
     <div class="shell">
       <nav class="sidebar" aria-label="Hauptnavigation">
-        <div class="brand">Rechnungen</div>
+        <a class="brand" href="#/" aria-label="Zur Übersicht">
+          <Logo />
+          <span class="brand-sub">Angebote &amp; Rechnungen</span>
+        </a>
         <ul>
           {NAV.map(([path, label]) => (
             <li key={path}>

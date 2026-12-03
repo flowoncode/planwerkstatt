@@ -1,3 +1,4 @@
+import { Logo } from '../components/Logo';
 import { useState } from 'preact/hooks';
 import { saveSettings } from '../../domain/actions';
 import { pickFile } from '../../storage/fs';
@@ -27,7 +28,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   return (
     <div class="onboarding">
       <div class="onboarding-card">
-        <p class="brand">Rechnungen</p>
+        <p class="brand">
+          <Logo />
+        </p>
         <ol class="steps" aria-label="Schritte der Einrichtung">
           {STEPS.map((label, i) => (
             <li key={label} aria-current={i === step ? 'step' : undefined} class={i < step ? 'done' : ''}>
