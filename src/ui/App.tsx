@@ -45,7 +45,17 @@ export function App() {
   if (!ready || onboarding === null) return <div class="splash">Rechnungen wird geladen…</div>;
   return (
     <>
-      {onboarding ? <Onboarding onDone={finishOnboarding} /> : <Shell />}
+      {onboarding ? (
+        <>
+          <Onboarding onDone={finishOnboarding} />
+          {/* Während der Einrichtung gibt es keine Seitenleiste; der Update-Hinweis erscheint dann unten rechts. */}
+          <div class="update-floating">
+            <UpdateNotice />
+          </div>
+        </>
+      ) : (
+        <Shell />
+      )}
       <ConflictDialog />
       <Toasts />
     </>

@@ -635,6 +635,20 @@ p.span-6 {
   color: var(--text);
 }
 
+.update-floating {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+}
+.update-floating .update-notice {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface, var(--bg));
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+}
+
 /* ---------- Tabellen ---------- */
 .table-wrap {
   overflow-x: auto;
