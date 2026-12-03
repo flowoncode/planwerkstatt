@@ -1,6 +1,6 @@
 # Recherche: ZUGFeRD / Factur-X / XRechnung für eine rein clientseitige Rechnungs-PWA (Architekturbüro)
 
-Stand: 2026-12-02. Experimente liegen in `/tmp/claude-0/-home-user/45cf911d-2285-508a-a49d-c8dcff77e0cb/scratchpad/exp-zugferd`.
+Stand: 2026-12-02. Experimente liegen in `(Arbeitsordner der Recherche) exp-zugferd`.
 
 ## 0. Kurzfassung und Empfehlung
 
@@ -300,7 +300,7 @@ Die XML sollte die App **selbst** serialisieren (ca. 300–400 Zeilen TypeScript
 
 ### 4.3 CII-Skelett für EN 16931 (geprüft)
 
-Die Datei liegt unter `/tmp/claude-0/-home-user/45cf911d-2285-508a-a49d-c8dcff77e0cb/scratchpad/exp-zugferd/src/sample-en16931.xml` und ist gegen XSD (Factur-X 1.07.3 und 1.09) und EN-16931-Schematron gültig. CII ist reihenfolgesensitiv (`xs:sequence`); die Reihenfolge unten ist die des Schemas.
+Die Datei liegt unter `(Versuchsordner der Recherche, nicht Teil des Projekts) src/sample-en16931.xml` und ist gegen XSD (Factur-X 1.07.3 und 1.09) und EN-16931-Schematron gültig. CII ist reihenfolgesensitiv (`xs:sequence`); die Reihenfolge unten ist die des Schemas.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -572,12 +572,12 @@ Besonderheit für Architekten: Leistungen im Zusammenhang mit einem Grundstück 
 - **Empfehlung: Kategorie `E`, Satz 0, BT-120 = „Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG"** (oder gleichwertig „Steuerfreie Leistung – Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG"), kein BT-121.
 - **Begründung:** Seit 2025 ist § 19 UStG als Steuerbefreiung formuliert, und § 34a UStDV verlangt den Hinweis auf diese Befreiung; „steuerfrei" entspricht Kategorie E. `O` („nicht steuerbar") passt fachlich nicht und verbietet jede USt-IdNr. in der Rechnung (BR-O-02). `Z` ist falsch und führt zu BR-Z-Fehlern. Deutsche Softwareanbieter ordnen Kleinunternehmer ebenfalls E zu ([zugferdpro](https://www.zugferdpro.com/f-0-prozent-umsatzsteuer-in-der-e-rechnung-welche-kategorie-z-e-k-ae-g-oder-o/), [rechnung2e](https://www.rechnung2e.de/e-rechnung-felder/bt-118)).
 - **Status dieser Aussage:** abgeleitet. Die offizielle Zuordnungstabelle und das BMF-Schreiben vom 15.10.2026 äußern sich zu Kleinunternehmern nicht. Im Experiment bestehen sowohl die E- als auch die O-Variante XSD und EN-16931-Schematron; der Validator entscheidet die Frage also nicht.
-- **Im Experiment gefundene Falle:** Ein Kleinunternehmer ohne USt-IdNr., der nur die Steuernummer (BT-32) angibt, scheitert an **BR-CO-26** (es muss BT-29, BT-30 oder BT-31 vorhanden sein). Lösung: zusätzlich `SellerTradeParty/ID` (BT-29) füllen, z. B. mit der Steuernummer oder einer eigenen Kennung. Geprüfte Datei: `/tmp/claude-0/-home-user/45cf911d-2285-508a-a49d-c8dcff77e0cb/scratchpad/exp-zugferd/src/v-kleinunternehmer.xml`.
+- **Im Experiment gefundene Falle:** Ein Kleinunternehmer ohne USt-IdNr., der nur die Steuernummer (BT-32) angibt, scheitert an **BR-CO-26** (es muss BT-29, BT-30 oder BT-31 vorhanden sein). Lösung: zusätzlich `SellerTradeParty/ID` (BT-29) füllen, z. B. mit der Steuernummer oder einer eigenen Kennung. Geprüfte Datei: `(Versuchsordner der Recherche, nicht Teil des Projekts) src/v-kleinunternehmer.xml`.
 - Kleinunternehmer müssen keine E-Rechnungen ausstellen (§ 34a UStDV), aber empfangen können. Freiwillig ausgestellte E-Rechnungen sind zulässig.
 
 ### 5.3 Reverse Charge
 
-Für Leistungen an Unternehmer im EU-Ausland (bei Architekten: Achtung, grundstücksbezogene Leistungen sind am Belegenheitsort steuerbar, § 3a Abs. 3 Nr. 1 UStG) und § 13b-Fälle: Kategorie `AE`, Satz 0, BT-120 „Steuerschuldnerschaft des Leistungsempfängers", BT-121 `VATEX-EU-AE`, USt-IdNr. beider Seiten (BT-31, BT-48). Geprüfte Datei: `/tmp/claude-0/-home-user/45cf911d-2285-508a-a49d-c8dcff77e0cb/scratchpad/exp-zugferd/src/v-reversecharge.xml`. Grenzüberschreitende Rechnungen fallen nicht unter die deutsche E-Rechnungspflicht, dürfen aber als ZUGFeRD gestellt werden.
+Für Leistungen an Unternehmer im EU-Ausland (bei Architekten: Achtung, grundstücksbezogene Leistungen sind am Belegenheitsort steuerbar, § 3a Abs. 3 Nr. 1 UStG) und § 13b-Fälle: Kategorie `AE`, Satz 0, BT-120 „Steuerschuldnerschaft des Leistungsempfängers", BT-121 `VATEX-EU-AE`, USt-IdNr. beider Seiten (BT-31, BT-48). Geprüfte Datei: `(Versuchsordner der Recherche, nicht Teil des Projekts) src/v-reversecharge.xml`. Grenzüberschreitende Rechnungen fallen nicht unter die deutsche E-Rechnungspflicht, dürfen aber als ZUGFeRD gestellt werden.
 
 ### 5.4 HOAI: Leistungsphasen, Abschlags- und Schlussrechnung
 
@@ -611,7 +611,7 @@ Die vollständige EN-16931-Liste für CII umfasst u. a. `71 80 81 82 83 84 130 2
 **Schlussrechnung mit Abzug der Abschläge:**
 
 - Umsatzsteuerlich müssen in der Endrechnung die vereinnahmten Teilentgelte **und die darauf entfallende Steuer** abgesetzt werden (§ 14 Abs. 5 S. 2 UStG), sonst droht Steuerschuld nach § 14c.
-- **Variante A, vom BMF bis 30.06.2030 ausdrücklich toleriert (Rn. 3):** Positionen über die Gesamtleistung, Steuer auf den Gesamtbetrag, **BT-113 = Summe der erhaltenen Abschläge brutto**, BT-115 = Restbetrag; in **BT-22** je Abschlag Rechnungsnummer, Datum, Zahlungseingang, Netto, Steuer, Brutto. Zusätzlich die Abschlagsrechnungen als BG-3 (`InvoiceReferencedDocument`) referenzieren. Geprüfte Datei: `/tmp/claude-0/-home-user/45cf911d-2285-508a-a49d-c8dcff77e0cb/scratchpad/exp-zugferd/src/v-schlussrechnung.xml`.
+- **Variante A, vom BMF bis 30.06.2030 ausdrücklich toleriert (Rn. 3):** Positionen über die Gesamtleistung, Steuer auf den Gesamtbetrag, **BT-113 = Summe der erhaltenen Abschläge brutto**, BT-115 = Restbetrag; in **BT-22** je Abschlag Rechnungsnummer, Datum, Zahlungseingang, Netto, Steuer, Brutto. Zusätzlich die Abschlagsrechnungen als BG-3 (`InvoiceReferencedDocument`) referenzieren. Geprüfte Datei: `(Versuchsordner der Recherche, nicht Teil des Projekts) src/v-schlussrechnung.xml`.
 - **Variante B (Rn. 4):** Absetzung in einem eingebetteten, unstrukturierten Anhang, auf den der strukturierte Teil verweist.
 - Variante C (verbreitet, aber vom BMF nicht eigens genannt): Abschläge als negative Positionen, sodass BT-110 nur die Reststeuer zeigt. Das Kernmodell bildet Anzahlungen laut Zuordnungstabelle „noch nicht vollständig" ab; strukturierte Felder dafür gibt es nur in EXTENDED und künftig in EN 16931-1:2026.
 - Empfehlung: Variante A implementieren, den BT-22-Text automatisch aus den verknüpften Abschlagsrechnungen erzeugen.
@@ -679,7 +679,7 @@ Weitere Stolpersteine knapp außerhalb der Liste: Einheitencodes, die nicht in R
 
 ### 6.3 Offene Punkte für die Umsetzung
 
-1. Die beiden erzeugten Test-PDFs mit veraPDF und Mustang prüfen: `/tmp/claude-0/-home-user/45cf911d-2285-508a-a49d-c8dcff77e0cb/scratchpad/exp-zugferd/out/pdfkit-zugferd.pdf` und `/tmp/claude-0/-home-user/45cf911d-2285-508a-a49d-c8dcff77e0cb/scratchpad/exp-zugferd/out/cantoo-zugferd.pdf`. Das ist der eine fehlende Nachweis für die Bibliotheksentscheidung.
+1. Die beiden erzeugten Test-PDFs mit veraPDF und Mustang prüfen: `(Versuchsordner der Recherche, nicht Teil des Projekts) out/pdfkit-zugferd.pdf` und `(Versuchsordner der Recherche, nicht Teil des Projekts) out/cantoo-zugferd.pdf`. Das ist der eine fehlende Nachweis für die Bibliotheksentscheidung.
 2. `v-xrechnung.xml` (BT-24 = XRechnung-URN) mit dem KoSIT-Validator prüfen; das npm-Prüfwerkzeug kennt dieses Profil nicht.
 3. Kleinunternehmer-Kategorie und die Wahl der Rechnungsarten für Abschlag/Schluss einmal mit der Steuerberatung der Architektin bestätigen.
 4. FeRD hat für Herbst 2026 ein weiteres ZUGFeRD-Release angekündigt, XRechnung 4.0 folgt im Frühjahr 2027: Regelpakete versioniert einbinden und die Tests bei jedem Update neu laufen lassen.
