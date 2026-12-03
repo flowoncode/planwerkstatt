@@ -9,7 +9,7 @@
  * Mit E2E_URL=http://… wird stattdessen ein bereits laufender Server getestet.
  */
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -54,6 +54,9 @@ mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1, locale: 'de-DE', acceptDownloads: true });
 await context.addInitScript(fakeFolderPicker);
+// Zugangsabfrage überspringen: die erste erlaubte Prüfsumme gilt als bereits eingegeben.
+const accessHash = JSON.parse(readFileSync(new URL('../zugang.json', import.meta.url), 'utf8')).hashes?.[0];
+if (accessHash) await context.addInitScript((hash) => localStorage.setItem('rechnungs-app-zugang', hash), accessHash);
 const page = await context.newPage();
 const pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));
