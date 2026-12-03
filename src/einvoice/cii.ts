@@ -7,6 +7,7 @@
  * (scripts/validate-samples.sh).
  */
 import { calcTotals, centsToDecimal, decimal, formatDate, type Totals, type VatCategory } from '../domain/calc';
+import { STORNO_TERMS, prepaidTax, retentionNote } from '../domain/labels';
 import type { Company, Customer, Doc, EInvoiceProfile, Settings } from '../domain/types';
 
 export const PROFILES: Record<EInvoiceProfile, { guideline: string; conformanceLevel: string; fileName: string; xmpVersion: string; businessProcess?: string }> = {
@@ -153,9 +154,10 @@ function lineItems(t: Totals): string[] {
 
 /** Zahlungsbedingungen als Text; im XRechnung-Profil Skonto zusätzlich maschinenlesbar. */
 export function paymentTermsText(doc: Doc, t: Totals): string {
+  if (doc.invoiceType === 'storno') return STORNO_TERMS;
   const parts: string[] = [];
   if (doc.dueDate) parts.push(`Zahlbar bis ${formatDate(doc.dueDate)} ohne Abzug.`);
-  if (doc.skontoPercent && doc.skontoDays) {
+  if (doc.skontoPercent && doc.skontoDays && t.due > 0) {
     parts.push(`Bei Zahlung innerhalb von ${doc.skontoDays} Tagen ${decimal(doc.skontoPercent, 2).replace('.', ',')} % Skonto.`);
   }
   let text = parts.join(' ');
@@ -185,11 +187,15 @@ export function buildCii(doc: Doc, settings: Settings): string {
             (p) =>
               `${p.number} vom ${formatDate(p.date)}, Rechnungsbetrag brutto ${centsToDecimal(p.gross)} EUR` +
               (p.tax !== undefined ? ` (netto ${centsToDecimal(p.gross - p.tax)} EUR, Umsatzsteuer ${centsToDecimal(p.tax)} EUR)` : '') +
-              `, erhaltene Zahlung ${centsToDecimal(p.paid)} EUR`,
+              `, erhaltene Zahlung ${centsToDecimal(p.paid)} EUR` +
+              (p.tax !== undefined && p.paid !== p.gross && p.paid > 0 ? ` (darin Umsatzsteuer ${centsToDecimal(prepaidTax(p))} EUR)` : ''),
           )
           .join('; '),
     );
   }
+  const retention = retentionNote(doc);
+  if (retention) notes.push(retention);
+  const terms = paymentTermsText(doc, t);
   const isPeriod = !!doc.serviceFrom && !!doc.serviceTo && doc.serviceTo !== doc.serviceFrom;
 
   const xml = el(
@@ -256,8 +262,9 @@ export function buildCii(doc: Doc, settings: Settings): string {
               ]),
             ),
           el('ram:SpecifiedTradePaymentTerms', [
-            // nicht kürzen: die Skonto-Zeile muss mit einem Zeilenumbruch enden (BR-DE-18)
-            `<ram:Description>${esc(paymentTermsText(doc, t))}</ram:Description>`,
+            // nicht kürzen: die Skonto-Zeile muss mit einem Zeilenumbruch enden (BR-DE-18);
+            // ein leeres Element wäre unzulässig (PEPPOL-EN16931-R008)
+            terms.trim() ? `<ram:Description>${esc(terms)}</ram:Description>` : null,
             dateEl('ram:DueDateDateTime', doc.dueDate),
           ]),
           el('ram:SpecifiedTradeSettlementHeaderMonetarySummation', [

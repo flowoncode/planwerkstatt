@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { checkDoc, deleteDoc, docTitle, issueDoc, prepaidCandidates, previewNumber, renderPdf, saveDoc } from '../../domain/actions';
+import { checkDoc, deleteDoc, docTitle, issueBlocker, issueDoc, prepaidCandidates, previewNumber, renderPdf, saveDoc } from '../../domain/actions';
 import { addDays, formatDate } from '../../domain/calc';
 import type { Customer, Doc, VatMode } from '../../domain/types';
 import { useDebouncedSave } from '../autosave';
@@ -272,6 +272,11 @@ export function DocEditor({ initial }: { initial: Doc }) {
               ? 'Das PDF mit eingebetteter E-Rechnung wird erzeugt und gespeichert. Für spätere Korrekturen erstellen Sie eine Stornorechnung.'
               : 'Das PDF wird erzeugt und gespeichert.'}
           </p>
+          {issueBlocker() && (
+            <p class="notice notice-warn" role="alert">
+              {issueBlocker()}
+            </p>
+          )}
         </ConfirmDialog>
       )}
       {open === 'delete' && (

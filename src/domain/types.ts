@@ -71,6 +71,8 @@ export interface Customer extends Address {
   /** Zahlungsziel in Tagen, überschreibt die Voreinstellung */
   paymentDays?: number;
   notes?: string;
+  /** Privatperson (kein Unternehmen): Rechnungen tragen den Hinweis auf die zweijährige Aufbewahrungspflicht. */
+  isPrivate?: boolean;
   archived?: boolean;
 }
 
@@ -97,7 +99,7 @@ export type DocKind = 'angebot' | 'rechnung';
 /**
  * Rechnungsart.
  * - rechnung: normale Rechnung (380)
- * - abschlag: Abschlagsrechnung (380, im Titel als Abschlagsrechnung bezeichnet)
+ * - abschlag: Abschlagsrechnung (326 Teilrechnung, im Titel als Abschlagsrechnung bezeichnet)
  * - schluss: Schlussrechnung, zieht frühere Abschlagsrechnungen ab (380)
  * - storno: Stornorechnung / Rechnungskorrektur (381), verweist auf die Ursprungsrechnung
  */
@@ -174,6 +176,11 @@ export interface Doc {
   issuedAt?: string;
   /** Pfade der abgelegten Dateien relativ zum Datenordner */
   files?: { pdf?: string; xml?: string };
+  /**
+   * Eigene Stammdaten, Profil und Farbe zum Zeitpunkt des Ausstellens (ohne Logo). Damit sieht ein
+   * später neu erzeugtes PDF so aus wie das Original, auch nach Umzug oder Bankwechsel.
+   */
+  issuer?: { company: Omit<Company, 'logo'>; profile: EInvoiceProfile; accentColor: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -216,6 +223,8 @@ export interface Database {
   schemaVersion: number;
   /** Zähler, erhöht sich bei jedem Speichern */
   revision: number;
+  /** Zufällige Kennung dieses Stands; daran erkennt die App fremde Änderungen im Ordner (fehlt in alten Dateien). */
+  writeId?: string;
   savedAt: string;
   settings: Settings;
   customers: Customer[];

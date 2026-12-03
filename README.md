@@ -24,7 +24,7 @@ Es gibt keinen Server und kein Benutzerkonto. Alle Daten bleiben auf dem Rechner
 
 Die App funktioniert danach auch ohne Internet. Auf einem neuen Rechner genügt es, die App zu installieren und denselben Ordner zu wählen.
 
-In Safari und Firefox läuft die App ebenfalls, speichert dort aber nur im Browser; gesichert wird von Hand über „Daten sichern“.
+In Safari und Firefox läuft die App nur im Notbetrieb: Sie speichert dort ausschließlich im Browser, gesichert wird von Hand über „Daten sichern“. Safari kann den Speicher nicht installierter Seiten nach einigen Tagen ohne Nutzung löschen. Für die tägliche Arbeit bitte Chrome oder Edge verwenden.
 
 ## Erscheinungsbild
 

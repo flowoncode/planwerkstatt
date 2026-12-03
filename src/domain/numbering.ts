@@ -25,20 +25,23 @@ function patternFor(settings: Settings, kind: DocKind): string {
 }
 
 /** Vorschau der nächsten Nummer, ohne den Zähler zu verändern. */
-export function peekNumber(settings: Settings, kind: DocKind, date: string): string {
-  const pattern = patternFor(settings, kind);
-  const key = counterKey(kind, pattern, date);
-  return formatNumberPattern(pattern, date, (settings.counters[key] ?? 0) + 1);
+export function peekNumber(settings: Settings, kind: DocKind, date: string, isTaken: (number: string) => boolean = () => false): string {
+  return takeNumber(settings, kind, date, isTaken).number;
 }
 
-/** Vergibt die nächste Nummer und liefert die aktualisierten Zählerstände. */
+/**
+ * Vergibt die nächste Nummer und liefert die aktualisierten Zählerstände. Nummern, die es laut
+ * isTaken schon gibt (z. B. nach einem zurückgestellten Zähler), werden übersprungen.
+ */
 export function takeNumber(
   settings: Settings,
   kind: DocKind,
   date: string,
+  isTaken: (number: string) => boolean = () => false,
 ): { number: string; counters: Record<string, number> } {
   const pattern = patternFor(settings, kind);
   const key = counterKey(kind, pattern, date);
-  const n = (settings.counters[key] ?? 0) + 1;
+  let n = (settings.counters[key] ?? 0) + 1;
+  while (isTaken(formatNumberPattern(pattern, date, n))) n++;
   return { number: formatNumberPattern(pattern, date, n), counters: { ...settings.counters, [key]: n } };
 }

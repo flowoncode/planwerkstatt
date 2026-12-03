@@ -49,6 +49,7 @@ export function migrate(raw: unknown): Database {
   return {
     schemaVersion: SCHEMA_VERSION,
     revision: db.revision ?? 0,
+    writeId: db.writeId,
     savedAt: db.savedAt ?? new Date().toISOString(),
     settings: { ...defaults, ...db.settings, company: { ...defaults.company, ...db.settings.company } },
     customers: db.customers,

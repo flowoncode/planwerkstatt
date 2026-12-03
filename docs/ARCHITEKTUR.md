@@ -20,7 +20,11 @@ Nur Chromium-Browser können einen Ordner dauerhaft lesen und beschreiben (`show
 
 - **Der Ordner ist die Wahrheit.** `daten.json` enthält alle Stammdaten und Belege, daneben liegen die erzeugten PDF/XML nach Jahr sortiert und tägliche Sicherungen.
 - **IndexedDB ist nur Arbeitskopie** und Ablage für das Ordner-Handle. Geht sie verloren, genügt „Ordner verbinden“.
-- **Schreiben** erfolgt gebündelt, vollständig und atomar (`createWritable` ersetzt die Datei erst bei `close()`), geschützt durch eine Web-Lock-Sperre. Vor jedem Schreiben wird die Revision im Ordner geprüft; bei fremden Änderungen fragt die App nach, statt zu überschreiben.
+- **Schreiben** erfolgt gebündelt, vollständig und atomar (`createWritable` ersetzt die Datei erst bei `close()`), geschützt durch eine Web-Lock-Sperre.
+- **Fremde Änderungen** (zweites Fenster, zweites Gerät) erkennt die App an einer zufälligen Kennung je gespeichertem Stand (`writeId`), nicht an einem Zähler. Liegt im Ordner etwas anderes, als dieses Fenster zuletzt gelesen oder geschrieben hat, wird nie überschrieben: Ohne eigene Änderungen übernimmt das Fenster den Ordnerstand, mit eigenen Änderungen fragt es nach. Der verworfene Stand bleibt als Datei unter `Sicherungen/` erhalten.
+- **Ausstellen** läuft unter einer eigenen Sperre, gleicht vorher mit dem Ordner ab und setzt in Chrome und Edge den verbundenen Ordner voraus. Jede Nummer wird gegen die vorhandenen Belege geprüft. Der Beleg merkt sich die eigenen Stammdaten vom Tag des Ausstellens (`issuer`).
+- **Tagessicherung:** Vor dem ersten Schreiben eines Tages wird der bisherige Stand unter dem Tagesdatum abgelegt und an diesem Tag nicht mehr überschrieben.
+- Solange nicht in den Ordner gespeichert wird, steht das als Hinweis oben auf jeder Seite.
 - **Safari/Firefox** funktionieren im Rückfallmodus: Arbeitskopie im Browser, Sichern und Laden über Download und Dateiauswahl. Das ist als Notbetrieb gedacht.
 
 Ordneraufbau:
@@ -65,6 +69,8 @@ Nur Entwürfe sind änderbar. Beim Ausstellen prüft die App die Pflichtangaben,
 | Kleinunternehmer § 19 UStG | Steuerkategorie E mit Befreiungstext; ohne USt-IdNr. dient die Steuernummer als Verkäuferkennung (BT-29) |
 | Reverse Charge | Steuerkategorie AE, Code VATEX-EU-AE, USt-IdNr. beider Seiten |
 | Skonto | Text plus maschinenlesbare Zeile `#SKONTO#TAGE=…#PROZENT=…#` |
+| Rechnung an Privatperson | Hinweis auf die zweijährige Aufbewahrungspflicht (§ 14 Abs. 4 Satz 1 Nr. 9 UStG) im PDF und in BT-22, gesteuert über das Kundenmerkmal „Privatperson“ |
+| Abschläge in der Schlussrechnung | je Abschlagsrechnung Bruttobetrag, enthaltene Umsatzsteuer und die auf die erhaltene Zahlung entfallende Umsatzsteuer (§ 14 Abs. 5 Satz 2 UStG) |
 | Leistungsstand einer Leistungsphase | über die Menge (z. B. 0,6), nicht als Rabatt |
 
 Zwei Punkte sollte die Steuerberatung der Architektin bestätigen, weil es dazu keine verbindliche amtliche Festlegung gibt: Kategorie E für Kleinunternehmer und Belegart 326 für Abschlagsrechnungen. Beide lassen sich an je einer Stelle in `cii.ts` ändern.
@@ -105,6 +111,8 @@ Die Oberfläche greift nur über `domain/actions.ts` und den Zustand aus `storag
 - **Mehrere Nutzer oder Geräte:** `storage/store.ts` ist die einzige Stelle, die weiß, wo Daten liegen. Ein Server- oder Sync-Speicher ersetzt dieses Modul, ohne Fachlogik oder Oberfläche zu berühren.
 
 ## Qualitätssicherung
+
+Eine unabhängige Prüfung am 03.12.2026 hat Lücken in Speicherung und Eingabeprüfung gefunden; sie sind behoben und als Tests festgehalten (`tests/storage.test.ts`, Fälle in `tests/domain.test.ts`). Die Eingabeprüfung (`domain/validate.ts`) sperrt alles, was eine formal ungültige E-Rechnung ergäbe: USt-IdNr. ohne Ländercode, IBAN mit falscher Prüfziffer, Rabatt außerhalb 0 bis 100 %, unvollständiges Skonto, fehlende Fälligkeit, mehr als vier Nachkommastellen. Zeichen, die die PDF-Schrift nicht kennt, werden ersetzt (`clean` in `pdf.ts`), weil PDF/A sie verbietet.
 
 `scripts/validate-samples.sh` erzeugt zehn Beispielrechnungen (Standard, Rabatt und Skonto, mehrere Steuersätze über mehrere Seiten, Kleinunternehmer, Reverse Charge, Abschlag, Schluss, Storno, XRechnung, Minimalangaben) und prüft jede als PDF und als XML mit Mustang, veraPDF und dem KoSIT-Validator. Nach jeder Änderung an `cii.ts`, `pdf.ts` oder `calc.ts` muss dieser Lauf bestehen.
 

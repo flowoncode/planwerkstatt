@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { resolveConflict } from '../storage/store';
+import { connectFolder, resolveConflict, unlockFolder } from '../storage/store';
 import { AccessGate, isUnlocked } from './access';
 import { Dialog } from './components/Dialog';
 import { Logo } from './components/Logo';
@@ -90,8 +90,39 @@ function Shell() {
         <StorageStatus />
       </nav>
       <main class="main">
+        <FolderBanner />
         <Page route={route} />
       </main>
+    </div>
+  );
+}
+
+/** Deutlicher Hinweis oben auf jeder Seite, solange nicht in den Datenordner gespeichert wird. */
+function FolderBanner() {
+  const folder = useStore((s) => s.folder);
+  if (folder.status === 'connected') return null;
+  if (folder.status === 'unsupported') {
+    return (
+      <div class="banner" role="status">
+        <span>
+          <strong>Dieser Browser speichert nur im Browser, nicht in einem Ordner.</strong> Bitte regelmäßig „Daten sichern“ verwenden oder die
+          App in Google Chrome öffnen.
+        </span>
+      </div>
+    );
+  }
+  const locked = folder.status === 'locked';
+  return (
+    <div class="banner" role="alert">
+      <span>
+        <strong>Ihre Daten werden gerade nicht im Datenordner gespeichert.</strong>{' '}
+        {locked
+          ? `Der Zugriff auf „${folder.name ?? ''}“ muss nach dem Start einmal bestätigt werden.`
+          : 'Es ist noch kein Datenordner gewählt. Bis dahin liegen die Daten nur im Browser.'}
+      </span>
+      <button type="button" class="btn btn-primary" onClick={() => guarded(locked ? unlockFolder : connectFolder)}>
+        {locked ? 'Zugriff erneuern' : 'Ordner wählen'}
+      </button>
     </div>
   );
 }

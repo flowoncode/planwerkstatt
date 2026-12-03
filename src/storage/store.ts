@@ -4,8 +4,13 @@
  * - Der gewählte Ordner ist die dauerhafte Wahrheit (daten.json plus PDF/XML).
  * - IndexedDB hält eine Arbeitskopie, damit die App auch ohne Ordner startet.
  * - Jede Änderung wird sofort in IndexedDB und gebündelt in den Ordner geschrieben.
- * - Mehrere Fenster: Schreibvorgänge laufen über eine Web-Lock-Sperre, vor dem
- *   Schreiben wird geprüft, ob die Datei im Ordner inzwischen neuer ist.
+ * - Mehrere Fenster oder Geräte: Jeder gespeicherte Stand trägt eine zufällige Kennung
+ *   (writeId). Die App merkt sich, auf welchem Ordnerstand ihre Arbeitskopie aufbaut
+ *   (baseId). Liegt im Ordner etwas anderes, als sie zuletzt gelesen oder geschrieben hat,
+ *   wird nie überschrieben: Ohne eigene Änderungen übernimmt sie den Ordnerstand, mit
+ *   eigenen Änderungen fragt sie nach. Ein Zähler allein reicht dafür nicht, weil zwei
+ *   Fenster unabhängig voneinander dieselbe Zahl erreichen.
+ * - Schreibvorgänge laufen über eine Web-Lock-Sperre.
  */
 import { emptyDatabase, migrate } from '../domain/defaults';
 import type { Database } from '../domain/types';
@@ -16,6 +21,8 @@ const DATA_FILE = 'daten.json';
 const BACKUP_DIR = 'Sicherungen';
 const BACKUP_KEEP = 30;
 const DB_KEY = 'database';
+const BASE_KEY = 'folderBase';
+const CHANNEL = 'rechnungs-app-daten';
 const WRITE_DELAY_MS = 800;
 
 export type FolderStatus =
@@ -46,8 +53,36 @@ let state: AppState = {
 };
 const listeners = new Set<Listener>();
 let dir: FileSystemDirectoryHandle | null = null;
-/** Revision, die zuletzt aus dem Ordner gelesen oder dorthin geschrieben wurde */
-let folderRevision = -1;
+/** Kennung des Stands, der zuletzt aus dem Ordner gelesen oder dorthin geschrieben wurde (null: unbekannt oder leerer Ordner) */
+let baseId: string | null = null;
+const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL) : null;
+// Nur in Tests (Node) von Belang: der Kanal soll den Prozess nicht offen halten.
+(channel as { unref?: () => void } | null)?.unref?.();
+
+/** Kennung eines Stands; Dateien aus älteren Versionen der App haben nur die Revisionsnummer. */
+const idOf = (db: Database): string => db.writeId ?? `rev-${db.revision}`;
+const hasContent = (db: Database): boolean => db.docs.length > 0 || db.customers.length > 0 || db.catalog.length > 0 || !!db.settings.company.name;
+
+async function setBase(id: string | null): Promise<void> {
+  baseId = id;
+  try {
+    await idbSet(BASE_KEY, id);
+  } catch (e) {
+    console.error('IndexedDB', e);
+  }
+}
+
+/** Arbeitskopie im Browser ablegen; ein Fehler wird sichtbar, sobald es keinen Ordner als Rückhalt gibt. */
+async function cache(db: Database): Promise<void> {
+  try {
+    await idbSet(DB_KEY, db);
+  } catch (e) {
+    console.error('IndexedDB', e);
+    if (state.folder.status !== 'connected') {
+      set({ save: { status: 'error', message: 'Die Änderungen konnten nicht im Browser gespeichert werden. Bitte „Daten sichern“ verwenden.' } });
+    }
+  }
+}
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
 let writing: Promise<void> = Promise.resolve();
 
@@ -95,7 +130,14 @@ export async function init(): Promise<void> {
   } catch (e) {
     console.error('Arbeitskopie nicht lesbar', e);
   }
+  try {
+    baseId = (await idbGet<string | null>(BASE_KEY)) ?? null;
+  } catch {
+    baseId = null;
+  }
   set({ db });
+  // Ohne Ordner ist der Browserspeicher der einzige Ort der Daten: um dauerhaften Speicher bitten.
+  void navigator.storage?.persist?.().catch(() => false);
 
   if (!fs.hasFolderAccess()) {
     set({ ready: true, folder: { status: 'unsupported' } });
@@ -119,30 +161,49 @@ export async function init(): Promise<void> {
   set({ ready: true });
 }
 
-/** Nach erteiltem Zugriff: Ordnerstand und Arbeitskopie zusammenführen. */
+/**
+ * Ordnerstand und Arbeitskopie zusammenführen (nach erteiltem Zugriff oder nach der Ordnerwahl).
+ * Überschrieben wird nur, wenn sicher ist, dass dabei nichts verloren geht; sonst entscheidet der Mensch.
+ */
 async function attach(): Promise<void> {
   if (!dir) return;
   const onDisk = await readFolderDb();
   const local = state.db;
-  if (onDisk && onDisk.revision >= local.revision) {
-    // Ordner ist gleich alt oder neuer: Ordner gewinnt.
-    folderRevision = onDisk.revision;
-    await idbSet(DB_KEY, onDisk);
-    set({ db: onDisk, folder: { status: 'connected', name: dir.name }, save: { status: 'saved', at: onDisk.savedAt } });
-  } else if (onDisk && local.revision > onDisk.revision) {
-    // Arbeitskopie ist neuer (z. B. Ordner war zeitweise nicht erreichbar): nachschreiben.
-    folderRevision = onDisk.revision;
-    set({ folder: { status: 'connected', name: dir.name } });
+  const folder = { status: 'connected' as const, name: dir.name };
+  if (!onDisk) {
+    // Leerer Ordner: aktuellen Stand hineinschreiben.
+    await setBase(null);
+    set({ folder });
+    scheduleWrite(0);
+    return;
+  }
+  const diskId = idOf(onDisk);
+  const localChanged = idOf(local) !== baseId;
+  if (diskId === idOf(local)) {
+    await setBase(diskId);
+    set({ folder, save: { status: 'saved', at: onDisk.savedAt } });
+  } else if (!localChanged || !hasContent(local)) {
+    // Hier wurde seit dem letzten Abgleich nichts geändert (oder es gibt noch nichts): der Ordner gilt.
+    await adopt(onDisk);
+    set({ folder });
+  } else if (diskId === baseId) {
+    // Der Ordner ist unverändert, hier wurde weitergearbeitet (z. B. ohne Zugriff): nachschreiben.
+    set({ folder });
     scheduleWrite(0);
   } else {
-    // Leerer Ordner: aktuellen Stand hineinschreiben.
-    folderRevision = -1;
-    set({ folder: { status: 'connected', name: dir.name } });
-    scheduleWrite(0);
+    // Beide Seiten haben sich verändert: nichts überschreiben, nachfragen.
+    set({ folder, save: { status: 'conflict', message: 'Im Ordner liegt ein anderer Datenstand als in diesem Fenster.' } });
   }
 }
 
-/** Ordner wählen (Klick). Enthält er schon Daten, werden diese übernommen, wenn sie neuer sind. */
+/** Ordnerstand als neuen Arbeitsstand übernehmen. */
+async function adopt(onDisk: Database): Promise<void> {
+  await setBase(idOf(onDisk));
+  await cache(onDisk);
+  set({ db: onDisk, save: { status: 'saved', at: onDisk.savedAt }, unsavedExport: false });
+}
+
+/** Ordner wählen (Klick). Enthält er schon Daten, werden sie übernommen, sofern hier nichts Eigenes verloren ginge. */
 export async function connectFolder(): Promise<void> {
   try {
     dir = await fs.pickFolder();
@@ -150,26 +211,23 @@ export async function connectFolder(): Promise<void> {
     if ((e as DOMException).name === 'AbortError') return;
     throw e;
   }
-  const onDisk = await readFolderDb();
-  const localEmpty = state.db.docs.length === 0 && state.db.customers.length === 0;
-  if (onDisk && (localEmpty || onDisk.revision >= state.db.revision)) {
-    folderRevision = onDisk.revision;
-    await idbSet(DB_KEY, onDisk);
-    set({ db: onDisk, folder: { status: 'connected', name: dir.name }, save: { status: 'saved', at: onDisk.savedAt } });
-    return;
+  await attach();
+}
+
+/**
+ * Hat ein anderes Fenster oder Gerät den Ordner weitergeschrieben? Ohne eigene offene Änderungen
+ * wird der neue Stand übernommen, sonst meldet der nächste Schreibvorgang den Konflikt.
+ */
+export async function refreshFromFolder(): Promise<void> {
+  if (!dir || state.folder.status !== 'connected' || state.save.status !== 'saved' || writeTimer) return;
+  try {
+    const onDisk = await readFolderDb();
+    if (!onDisk || idOf(onDisk) === baseId) return;
+    if (idOf(state.db) === baseId) await adopt(onDisk);
+    else set({ save: { status: 'conflict', message: 'Die Daten im Ordner wurden von anderer Stelle geändert.' } });
+  } catch (e) {
+    set({ save: { status: 'error', message: errorText(e) } });
   }
-  if (onDisk) {
-    // Beide Seiten haben Daten und die Arbeitskopie ist neuer: der Mensch entscheidet.
-    folderRevision = onDisk.revision;
-    set({
-      folder: { status: 'connected', name: dir.name },
-      save: { status: 'conflict', message: 'Im Ordner liegt ein anderer, älterer Datenstand.' },
-    });
-    return;
-  }
-  folderRevision = -1;
-  set({ folder: { status: 'connected', name: dir.name } });
-  scheduleWrite(0);
 }
 
 /** Zugriff auf den bekannten Ordner erneuern (Klick). */
@@ -181,7 +239,7 @@ export async function unlockFolder(): Promise<void> {
 export async function disconnectFolder(): Promise<void> {
   await fs.forgetFolder();
   dir = null;
-  folderRevision = -1;
+  await setBase(null);
   set({ folder: { status: fs.hasFolderAccess() ? 'none' : 'unsupported' }, save: { status: 'saved' } });
 }
 
@@ -193,9 +251,10 @@ export function update(mutator: (db: Database) => void): Database {
   const next = structuredClone(state.db);
   mutator(next);
   next.revision = state.db.revision + 1;
+  next.writeId = crypto.randomUUID();
   next.savedAt = new Date().toISOString();
   set({ db: next, unsavedExport: true });
-  void idbSet(DB_KEY, next).catch((e) => console.error('IndexedDB', e));
+  void cache(next);
   if (state.folder.status === 'connected' && state.save.status !== 'conflict') {
     set({ save: { ...state.save, status: 'pending' } });
     scheduleWrite(WRITE_DELAY_MS);
@@ -234,13 +293,15 @@ async function writeNow(): Promise<void> {
     await withLock(async () => {
       // Hat ein anderes Fenster oder Gerät die Datei inzwischen weitergeschrieben?
       const onDisk = await readFolderDb();
-      if (onDisk && onDisk.revision > folderRevision && onDisk.revision !== db.revision) {
+      if (onDisk && idOf(onDisk) !== baseId && idOf(onDisk) !== idOf(db)) {
         throw Object.assign(new Error('Die Daten im Ordner wurden von anderer Stelle geändert.'), { conflict: true });
       }
+      // Erst sichern, was gleich ersetzt wird, dann schreiben.
+      if (onDisk) await dailyBackup(onDisk);
       await fs.writeFile(dir!, DATA_FILE, JSON.stringify(db, null, 1));
-      folderRevision = db.revision;
-      await dailyBackup(db);
+      await setBase(idOf(db));
     });
+    channel?.postMessage('written');
     // Wurde währenddessen weiter geändert, bleibt der Status "pending" (neuer Timer läuft).
     if (state.db.revision === db.revision) set({ save: { status: 'saved', at: db.savedAt }, unsavedExport: false });
   } catch (e) {
@@ -254,12 +315,17 @@ async function writeNow(): Promise<void> {
   }
 }
 
-/** Einmal täglich eine datierte Sicherung ablegen, ältere über BACKUP_KEEP hinaus löschen. */
-async function dailyBackup(db: Database): Promise<void> {
+/**
+ * Tagessicherung: Vor dem ersten Schreiben eines Tages wird der bisherige Ordnerstand unter dem
+ * heutigen Datum abgelegt und an diesem Tag nicht mehr überschrieben. Die Sicherung vom Tag X ist
+ * also der Stand vom Beginn dieses Tages. Ältere über BACKUP_KEEP hinaus werden gelöscht.
+ */
+async function dailyBackup(previous: Database): Promise<void> {
   if (!dir) return;
   try {
-    const name = `daten-${db.savedAt.slice(0, 10)}.json`;
-    await fs.writeFile(dir, `${BACKUP_DIR}/${name}`, JSON.stringify(db));
+    const path = `${BACKUP_DIR}/daten-${new Date().toISOString().slice(0, 10)}.json`;
+    if (await fs.fileExists(dir, path)) return;
+    await fs.writeFile(dir, path, JSON.stringify(previous));
     const files = (await fs.listFiles(dir, BACKUP_DIR)).filter((f) => /^daten-\d{4}-\d{2}-\d{2}\.json$/.test(f));
     for (const old of files.slice(0, Math.max(0, files.length - BACKUP_KEEP))) {
       await fs.removeFile(dir, `${BACKUP_DIR}/${old}`);
@@ -269,20 +335,41 @@ async function dailyBackup(db: Database): Promise<void> {
   }
 }
 
-/** Konflikt auflösen: 'folder' lädt den Ordnerstand, 'mine' überschreibt ihn mit dem eigenen. */
+/** Legt einen Stand, der gleich ersetzt wird, als eigene Datei in „Sicherungen“ ab (oder lädt ihn herunter). */
+async function keepCopy(db: Database, label: string): Promise<void> {
+  if (!hasContent(db)) return;
+  const name = `${label}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.json`;
+  try {
+    if (dir && state.folder.status === 'connected') await fs.writeFile(dir, `${BACKUP_DIR}/${name}`, JSON.stringify(db));
+    else fs.download(JSON.stringify(db), name, 'application/json');
+  } catch (e) {
+    console.warn('Sicherung fehlgeschlagen', e);
+    fs.download(JSON.stringify(db), name, 'application/json');
+  }
+}
+
+/**
+ * Konflikt auflösen: 'folder' lädt den Ordnerstand, 'mine' überschreibt ihn mit dem eigenen.
+ * Der jeweils verworfene Stand bleibt als Datei in „Sicherungen“ erhalten.
+ */
 export async function resolveConflict(keep: 'folder' | 'mine'): Promise<void> {
   if (!dir) return;
   const onDisk = await readFolderDb();
   if (keep === 'folder' && onDisk) {
-    folderRevision = onDisk.revision;
-    await idbSet(DB_KEY, onDisk);
-    set({ db: onDisk, save: { status: 'saved', at: onDisk.savedAt } });
+    await keepCopy(state.db, 'verworfen-dieses-fenster');
+    await adopt(onDisk);
     return;
   }
-  // Eigenen Stand behalten: Revision über den Ordnerstand heben und schreiben.
-  const next = { ...state.db, revision: Math.max(state.db.revision, onDisk?.revision ?? 0) + 1, savedAt: new Date().toISOString() };
-  folderRevision = onDisk?.revision ?? -1;
-  await idbSet(DB_KEY, next);
+  // Eigenen Stand behalten: Ordnerstand sichern, Revision darüber heben und schreiben.
+  if (onDisk) await keepCopy(onDisk, 'verworfen-ordner');
+  const next = {
+    ...state.db,
+    revision: Math.max(state.db.revision, onDisk?.revision ?? 0) + 1,
+    writeId: crypto.randomUUID(),
+    savedAt: new Date().toISOString(),
+  };
+  await setBase(onDisk ? idOf(onDisk) : null);
+  await cache(next);
   set({ db: next, save: { status: 'pending' } });
   scheduleWrite(0);
 }
@@ -307,6 +394,7 @@ export async function saveDocumentFile(
     fs.download(data, path.split('/').pop()!, opts.mime);
     return null;
   }
+  // Ordner unter dem Namen der Datei sind unkritisch; geprüft wird nur der Dateiname.
   let target = path;
   if (!opts.overwrite) {
     const dot = path.lastIndexOf('.');
@@ -332,15 +420,39 @@ export function exportDatabase(): void {
 /** Datenbestand aus einer Datei laden und den aktuellen ersetzen. */
 export async function importDatabase(file: File): Promise<void> {
   const imported = migrate(JSON.parse(await file.text()));
+  await keepCopy(state.db, 'vor-dem-einspielen');
   imported.revision = Math.max(imported.revision, state.db.revision) + 1;
+  imported.writeId = crypto.randomUUID();
   imported.savedAt = new Date().toISOString();
-  await idbSet(DB_KEY, imported);
+  await cache(imported);
   set({ db: imported, unsavedExport: false });
   if (state.folder.status === 'connected') scheduleWrite(0);
 }
 
+/**
+ * Sperre für das Ausstellen: Immer nur ein Fenster vergibt gerade eine Nummer. Vorher werden offene
+ * Änderungen geschrieben und der Ordnerstand abgeglichen, damit keine Nummer doppelt entsteht.
+ */
+export async function withIssueLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> => {
+    await flush();
+    await refreshFromFolder();
+    if (state.save.status === 'conflict') {
+      throw new Error('Im Ordner liegt ein anderer Datenstand. Bitte zuerst entscheiden, welcher Stand gilt.');
+    }
+    const result = await fn();
+    await flush();
+    return result;
+  };
+  if (navigator.locks) return navigator.locks.request('rechnungs-app-issue', run);
+  return run();
+}
+
 if (typeof window !== 'undefined') {
-  window.addEventListener('visibilitychange', () => {
+  document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') void flush();
+    else void refreshFromFolder();
   });
+  window.addEventListener('focus', () => void refreshFromFolder());
+  channel?.addEventListener('message', () => void refreshFromFolder());
 }

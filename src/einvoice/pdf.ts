@@ -9,7 +9,7 @@
  */
 import PDFDocument from 'pdfkit';
 import { toBytes } from 'pdfkit/output';
-import { docTitle } from '../domain/labels';
+import { STORNO_TERMS, docTitle, prepaidTax, retentionNote } from '../domain/labels';
 import { calcTotals, formatDate, formatMoney, formatNumber, type Totals } from '../domain/calc';
 import { UNITS, type Company, type Doc, type Settings } from '../domain/types';
 import { EXEMPTION, PROFILES } from './cii';
@@ -65,8 +65,33 @@ const price = (n: number): string => {
 };
 const percentText = (n: number): string => `${formatNumber(n, 2)} %`;
 const formatIban = (s: string): string => s.replace(/\s/g, '').toUpperCase().replace(/(.{4})/g, '$1 ').trim();
-/** Steuerzeichen und Tabulatoren entfernen, die pdfkit als fehlende Zeichen ausgeben würde. */
-const clean = (s: string): string => s.replace(/\t/g, ' ').replace(/[\u0000-\u0009\u000B-\u001F]/g, '');
+/** Prüft, ob die eingebettete Schrift ein Zeichen enthält; wird in buildPdf gesetzt. */
+let hasGlyph: (codePoint: number) => boolean = () => true;
+/** Ersatz für gängige Zeichen, die der Schrift fehlen. */
+const SUBSTITUTE: Record<string, string> = { '⌀': 'Ø', '☐': '[ ]', '☑': '[x]', '☒': '[x]', '\u2028': '\n', '\u2029': '\n', '\u0085': '\n' };
+/**
+ * Text für das PDF vorbereiten. PDF/A verbietet Zeichen ohne Glyphe (veraPDF 6.2.11.8), deshalb wird
+ * jedes Zeichen, das die Schrift nicht kennt (Emoji, Ligaturen aus kopierten PDFs, fremde Schriften),
+ * ersetzt: erst durch seine Zerlegung (ﬁ wird fi), sonst durch ein Fragezeichen.
+ */
+const clean = (s: string): string => {
+  let out = '';
+  for (const ch of s.replace(/\r\n?/g, '\n').replace(/\t/g, ' ')) {
+    const cp = ch.codePointAt(0)!;
+    if (ch === '\n') out += ch;
+    else if (cp < 0x20 || (cp >= 0x7f && cp < 0xa0 && ch !== '\u0085')) continue;
+    else if (cp === 0xfe0f || cp === 0x200d || cp === 0x200b || cp === 0xfeff) continue;
+    else if (hasGlyph(cp)) out += ch;
+    else if (SUBSTITUTE[ch] !== undefined) out += SUBSTITUTE[ch];
+    else {
+      const parts = [...ch.normalize('NFKD')];
+      out += parts.length > 0 && parts.every((p) => hasGlyph(p.codePointAt(0)!)) && parts.join('') !== ch ? parts.join('') : '?';
+    }
+  }
+  return out;
+};
+/** Reine Zahlen und Beträge dürfen nicht mitten in der Zahl umbrechen. */
+const isFigure = (s: string): boolean => /^[−(-]?[\d.]+(,\d+)?( ?[€%])?\)?$/.test(s.trim());
 
 class Writer {
   y = TOP;
@@ -86,7 +111,18 @@ class Writer {
   at(text: string, x: number, y: number, o: TextOpts = {}): number {
     this.apply(o);
     const s = clean(text);
-    const opts = { width: o.width ?? WIDTH, align: o.align ?? 'left', lineGap: o.lineGap ?? 1.5, features: features(s) };
+    const width = o.width ?? WIDTH;
+    if (isFigure(s)) {
+      // Zahl passt nicht in die Spalte: Schrift verkleinern statt umbrechen.
+      let size = o.size ?? 9.5;
+      while (size > 5 && this.pdf.widthOfString(s, { features: features(s) }) > width) this.pdf.fontSize((size -= 0.5));
+      const opts = { width, align: o.align ?? 'left', lineGap: o.lineGap ?? 1.5, features: features(s), lineBreak: false };
+      const h = this.pdf.currentLineHeight(true);
+      const w = this.pdf.widthOfString(s, { features: features(s) });
+      this.pdf.text(s, o.align === 'right' ? x + width - w : x, y, { ...opts, width: undefined, align: 'left' });
+      return h;
+    }
+    const opts = { width, align: o.align ?? 'left', lineGap: o.lineGap ?? 1.5, features: features(s) };
     this.pdf.text(s, x, y, opts);
     return this.pdf.heightOfString(s, opts);
   }
@@ -272,7 +308,10 @@ function drawTotals(w: Writer, doc: Doc, t: Totals, accent: string): void {
         small:
           `Rechnungsbetrag ${formatMoney(p.gross)}` +
           (p.tax !== undefined && !noVat ? `, darin Umsatzsteuer ${formatMoney(p.tax)}` : '') +
-          (p.paid !== p.gross ? `, erhaltene Zahlung ${formatMoney(p.paid)}` : ''),
+          (p.paid !== p.gross
+            ? `, erhaltene Zahlung ${formatMoney(p.paid)}` +
+              (p.tax !== undefined && !noVat && p.paid > 0 ? `, darin Umsatzsteuer ${formatMoney(prepaidTax(p))}` : '')
+            : ''),
         value: `−${formatMoney(p.paid)}`,
       });
     }
@@ -314,9 +353,11 @@ function closingTexts(doc: Doc, t: Totals, c: Company): string[] {
     }
     out.push(s);
   }
-  if (isInvoice && doc.invoiceType === 'storno') out.push('Ein bereits gezahlter Betrag wird erstattet oder verrechnet.');
+  if (isInvoice && doc.invoiceType === 'storno') out.push(STORNO_TERMS);
   if (!isInvoice && doc.dueDate) out.push(`Dieses Angebot ist gültig bis zum ${formatDate(doc.dueDate)}.`);
   if (!isInvoice && t.optionalLines.length) out.push('Als „optional“ gekennzeichnete Positionen sind in der Summe nicht enthalten.');
+  const retention = retentionNote(doc);
+  if (retention) out.push(retention);
   if (doc.outro?.trim()) out.push(doc.outro.trim());
   out.push(`Mit freundlichen Grüßen\n${c.contactName || c.name}`);
   return out;
@@ -392,6 +433,8 @@ export async function buildPdf(doc: Doc, settings: Settings, opts: PdfOptions): 
   pdf.registerFont('regular', fonts.regular as unknown as Buffer);
   pdf.registerFont('bold', fonts.bold as unknown as Buffer);
   pdf.font('regular');
+  const fontkit = (pdf as unknown as { _font?: { font?: { hasGlyphForCodePoint?: (cp: number) => boolean } } })._font?.font;
+  hasGlyph = fontkit?.hasGlyphForCodePoint ? (cp) => fontkit.hasGlyphForCodePoint!(cp) : () => true;
 
   if (opts.draft) {
     drawDraftMark(pdf);

@@ -4,7 +4,7 @@
  */
 import { renderDocument } from '../einvoice';
 import { safeFileName } from '../storage/fs';
-import { getState, saveDocumentFile, update } from '../storage/store';
+import { getState, saveDocumentFile, update, withIssueLock } from '../storage/store';
 import { addDays, calcTotals, today } from './calc';
 import { peekNumber, takeNumber } from './numbering';
 import type { CatalogItem, Customer, Doc, DocKind, DocStatus, InvoiceType, LineItem, PrepaidRef, Settings } from './types';
@@ -226,54 +226,93 @@ export function documentPath(doc: Doc, ext: 'pdf' | 'xml'): string {
   return `${folder}/${doc.date.slice(0, 4)}/${name}.${ext}`;
 }
 
+/** Gibt es diese Belegnummer schon? Jede Nummer darf nur einmal vergeben werden. */
+const numberTaken =
+  (docs: Doc[], kind: DocKind) =>
+  (number: string): boolean =>
+    docs.some((d) => d.kind === kind && d.number === number);
+
 export function previewNumber(doc: Doc): string {
-  return peekNumber(getState().db.settings, doc.kind, doc.date);
+  const { db } = getState();
+  return peekNumber(db.settings, doc.kind, doc.date, numberTaken(db.docs, doc.kind));
+}
+
+/** Ausstellen setzt den verbundenen Datenordner voraus, sobald der Browser Ordner beherrscht. */
+export function issueBlocker(): string | null {
+  const { status, name } = getState().folder;
+  if (status === 'none') return 'Bitte zuerst den Datenordner wählen. Ausgestellte Belege werden dort abgelegt.';
+  if (status === 'locked') return `Bitte zuerst den Zugriff auf den Datenordner „${name ?? ''}“ erneuern. Ausgestellte Belege werden dort abgelegt.`;
+  return null;
 }
 
 /**
  * Beleg ausstellen: Pflichtangaben prüfen, fortlaufende Nummer vergeben, PDF (und
  * bei Rechnungen die E-Rechnungs-XML) erzeugen, im Ordner ablegen und den Beleg
  * festschreiben. Schlägt die Erzeugung fehl, wird keine Nummer verbraucht.
+ * Läuft unter einer Sperre, damit zwei Fenster nie dieselbe Nummer vergeben.
  */
 export async function issueDoc(id: string): Promise<{ doc: Doc; pdf: Uint8Array; savedTo: string | null }> {
-  const { db } = getState();
-  const draft = db.docs.find((d) => d.id === id);
-  if (!draft) throw new Error('Beleg nicht gefunden.');
-  if (!isEditable(draft)) throw new Error('Der Beleg ist bereits ausgestellt.');
-  const customer = db.customers.find((c) => c.id === draft.customerId) ?? draft.customer;
-  const candidate: Doc = { ...structuredClone(draft), customer: structuredClone(customer) };
-  const errors = validateDoc(candidate, db.settings).filter((p) => p.level === 'error');
-  if (errors.length) throw new Error(errors.map((e) => e.message).join('\n'));
-
-  const { number, counters } = takeNumber(db.settings, candidate.kind, candidate.date);
-  candidate.number = number;
-  candidate.status = candidate.kind === 'rechnung' ? 'ausgestellt' : 'versendet';
-  candidate.issuedAt = now();
-  candidate.updatedAt = now();
-
-  const { pdf, xml } = await renderDocument(candidate, db.settings);
-  const pdfPath = await saveDocumentFile(documentPath(candidate, 'pdf'), pdf, { mime: 'application/pdf' });
-  let xmlPath: string | null = null;
-  if (xml && db.settings.profile === 'xrechnung') {
-    xmlPath = await saveDocumentFile(documentPath(candidate, 'xml'), xml, { mime: 'application/xml' });
-  }
-  candidate.files = { pdf: pdfPath ?? undefined, xml: xmlPath ?? undefined };
-
-  update((d) => {
-    d.settings.counters = counters;
-    const i = d.docs.findIndex((x) => x.id === id);
-    d.docs[i] = candidate;
+  const blocker = issueBlocker();
+  if (blocker) throw new Error(blocker);
+  return withIssueLock(async () => {
+    // Erst hier lesen: withIssueLock hat den Stand eben mit dem Ordner abgeglichen.
+    const { db } = getState();
+    const draft = db.docs.find((d) => d.id === id);
+    if (!draft) throw new Error('Beleg nicht gefunden.');
+    if (!isEditable(draft)) throw new Error('Der Beleg ist bereits ausgestellt.');
+    const customer = db.customers.find((c) => c.id === draft.customerId) ?? draft.customer;
+    const candidate: Doc = { ...structuredClone(draft), customer: structuredClone(customer) };
+    const errors = validateDoc(candidate, db.settings).filter((p) => p.level === 'error');
+    if (errors.length) throw new Error(errors.map((e) => e.message).join('\n'));
     if (candidate.invoiceType === 'storno' && candidate.sourceDocId) {
-      const orig = d.docs.find((x) => x.id === candidate.sourceDocId);
-      if (orig) orig.status = 'storniert';
+      const orig = db.docs.find((x) => x.id === candidate.sourceDocId);
+      if (orig?.status === 'storniert') throw new Error(`Die Rechnung ${orig.number} ist bereits storniert.`);
     }
+
+    const { number, counters } = takeNumber(db.settings, candidate.kind, candidate.date, numberTaken(db.docs, candidate.kind));
+    candidate.number = number;
+    candidate.status = candidate.kind === 'rechnung' ? 'ausgestellt' : 'versendet';
+    candidate.issuedAt = now();
+    candidate.updatedAt = now();
+    const { logo: _logo, ...company } = db.settings.company;
+    candidate.issuer = { company: structuredClone(company), profile: db.settings.profile, accentColor: db.settings.accentColor };
+
+    const { pdf, xml } = await renderDocument(candidate, db.settings);
+    const pdfPath = await saveDocumentFile(documentPath(candidate, 'pdf'), pdf, { mime: 'application/pdf' });
+    let xmlPath: string | null = null;
+    if (xml && db.settings.profile === 'xrechnung') {
+      try {
+        xmlPath = await saveDocumentFile(documentPath(candidate, 'xml'), xml, { mime: 'application/xml' });
+      } catch (e) {
+        // Das PDF liegt schon im Ordner: Beleg trotzdem festschreiben, sonst bliebe ein PDF ohne Beleg zurück.
+        console.error('XML nicht abgelegt', e);
+      }
+    }
+    candidate.files = { pdf: pdfPath ?? undefined, xml: xmlPath ?? undefined };
+
+    update((d) => {
+      d.settings.counters = counters;
+      const i = d.docs.findIndex((x) => x.id === id);
+      d.docs[i] = candidate;
+      if (candidate.invoiceType === 'storno' && candidate.sourceDocId) {
+        const orig = d.docs.find((x) => x.id === candidate.sourceDocId);
+        if (orig) orig.status = 'storniert';
+      }
+    });
+    return { doc: candidate, pdf, savedTo: pdfPath };
   });
-  return { doc: candidate, pdf, savedTo: pdfPath };
+}
+
+/** Einstellungen, mit denen ein Beleg erzeugt wird: bei ausgestellten Belegen die damals gültigen. */
+function settingsFor(doc: Doc): Settings {
+  const { settings } = getState().db;
+  if (doc.status === 'entwurf' || !doc.issuer) return settings;
+  return { ...settings, ...doc.issuer, company: { ...doc.issuer.company, logo: settings.company.logo } };
 }
 
 /** PDF eines Belegs erzeugen, ohne etwas zu verändern (Vorschau bzw. erneuter Export). */
 export async function renderPdf(doc: Doc): Promise<{ pdf: Uint8Array; xml: string | null }> {
-  return renderDocument(doc, getState().db.settings, { draft: doc.status === 'entwurf' });
+  return renderDocument(doc, settingsFor(doc), { draft: doc.status === 'entwurf' });
 }
 
 export function setStatus(id: string, status: DocStatus, paidAt?: string): void {

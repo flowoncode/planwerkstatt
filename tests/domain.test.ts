@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { calcTotals, centsToDecimal, decimal, formatMoney, formatNumber, roundHalfUp, toCents } from '../src/domain/calc';
 import { defaultSettings, emptyDatabase, migrate } from '../src/domain/defaults';
 import { peekNumber, takeNumber } from '../src/domain/numbering';
-import { validateDoc } from '../src/domain/validate';
-import { invoice, settings } from './fixtures';
+import { prepaidTax, retentionNote } from '../src/domain/labels';
+import type { Doc, Settings } from '../src/domain/types';
+import { isIban, validateDoc } from '../src/domain/validate';
+import { customer, invoice, settings } from './fixtures';
 
 describe('Rundung und Formatierung', () => {
   it('rundet kaufmännisch und stabil gegen Binärfehler', () => {
@@ -112,5 +114,49 @@ describe('Datendatei', () => {
     expect(() => migrate({ foo: 1 })).toThrow();
     expect(() => migrate(null)).toThrow();
     expect(() => migrate({ ...emptyDatabase(), schemaVersion: 999 })).toThrow(/neueren Version/);
+  });
+});
+
+// Fälle aus der unabhängigen Prüfung vom 03.12.2026: Was eine ungültige E-Rechnung ergäbe, muss das Ausstellen sperren.
+describe('Eingabeprüfung sperrt ungültige E-Rechnungen', () => {
+  const errors = (doc: Doc, s: Settings = settings()) => validateDoc(doc, s).filter((p) => p.level === 'error').map((p) => p.message);
+  const withCompany = (patch: Partial<Settings['company']>) => settings({ company: { ...settings().company, ...patch } });
+
+  it('lässt die Beispielrechnung durch', () => {
+    expect(errors(invoice())).toEqual([]);
+  });
+  it('USt-IdNr. ohne Ländercode', () => {
+    expect(errors(invoice(), withCompany({ vatId: '123456789' })).join()).toMatch(/USt-IdNr/);
+    expect(errors(invoice({ customer: customer({ vatId: '123456789' }) })).join()).toMatch(/USt-IdNr/);
+  });
+  it('IBAN mit falscher Prüfziffer', () => {
+    expect(isIban('DE89 3704 0044 0532 0130 00')).toBe(true);
+    expect(isIban('DE88 3704 0044 0532 0130 00')).toBe(false);
+    expect(errors(invoice(), withCompany({ iban: 'DE88370400440532013000' })).join()).toMatch(/IBAN/);
+  });
+  it('Rabatt und Skonto außerhalb des gültigen Bereichs', () => {
+    expect(errors(invoice({ discountPercent: 150 })).join()).toMatch(/Gesamtrabatt/);
+    expect(errors(invoice({ skontoPercent: 2 })).join()).toMatch(/Skonto/);
+    expect(errors(invoice({ skontoPercent: 2, skontoDays: 10.5 })).join()).toMatch(/ganze Zahl/);
+    expect(errors(invoice({ skontoPercent: -2, skontoDays: 10 })).join()).toMatch(/Skonto/);
+  });
+  it('fehlende Fälligkeit und zu viele Nachkommastellen', () => {
+    expect(errors(invoice({ dueDate: undefined })).join()).toMatch(/Fälligkeitsdatum/);
+    const doc = invoice();
+    doc.items[0]!.quantity = 0.33333;
+    expect(errors(doc).join()).toMatch(/vier Nachkommastellen/);
+  });
+  it('Schlussrechnung: Abschlag ohne Umsatzsteuer', () => {
+    const doc = invoice({ invoiceType: 'schluss', prepaid: [{ number: 'RE-1', date: '2026-10-01', gross: 59500, paid: 59500 }] });
+    expect(errors(doc).join()).toMatch(/Umsatzsteuer fehlt/);
+    doc.prepaid![0]!.tax = 9500;
+    expect(errors(doc)).toEqual([]);
+  });
+  it('Hinweis auf die Aufbewahrungspflicht bei Privatpersonen', () => {
+    expect(retentionNote(invoice())).toBeNull();
+    expect(retentionNote(invoice({ customer: customer({ isPrivate: true }) }))).toMatch(/zwei Jahre/);
+  });
+  it('Umsatzsteuer auf eine Teilzahlung', () => {
+    expect(prepaidTax({ number: 'RE-1', date: '2026-10-01', gross: 238000, tax: 38000, paid: 200000 })).toBe(31933);
   });
 });

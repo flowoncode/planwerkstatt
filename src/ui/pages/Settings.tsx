@@ -115,12 +115,16 @@ function Logo({ company }: { company: Company }) {
     if (!file) return;
     if (!['image/png', 'image/jpeg'].includes(file.type)) throw new Error('Bitte eine PNG- oder JPEG-Datei wählen.');
     if (file.size > MAX_LOGO_BYTES) throw new Error('Das Logo ist zu groß. Bitte eine Datei mit höchstens 300 KB wählen.');
-    const logo = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    });
+    // Über eine Zeichenfläche neu kodieren: Das ergibt immer ein RGB-Bild. Ein CMYK-JPEG aus der
+    // Druckvorstufe würde das PDF/A-3 ungültig machen (veraPDF 6.2.4.3).
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 900 / bitmap.width);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const logo = canvas.toDataURL('image/png');
     saveSettings({ company: { ...company, logo } });
   }
   return (

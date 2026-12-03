@@ -16,13 +16,14 @@ export function PrepaidEditor({ prepaid, onChange, candidates }: PrepaidEditorPr
   return (
     <section class="card">
       <h2>Abschlagsrechnungen</h2>
-      <p class="muted small">Bereits gestellte Abschlagsrechnungen werden aufgeführt; die erhaltenen Zahlungen werden vom Rechnungsbetrag abgezogen.</p>
+      <p class="muted small">Bereits gestellte Abschlagsrechnungen werden mit Betrag und enthaltener Umsatzsteuer aufgeführt; die erhaltenen Zahlungen werden vom Rechnungsbetrag abgezogen.</p>
       {prepaid.length > 0 && (
         <div class="prepaid">
           <div class="prepaid-row prepaid-head" aria-hidden="true">
             <span>Nummer</span>
             <span>Datum</span>
             <span class="num">Bruttobetrag €</span>
+            <span class="num">darin USt €</span>
             <span class="num">Erhaltene Zahlung €</span>
             <span />
           </div>
@@ -31,6 +32,14 @@ export function PrepaidEditor({ prepaid, onChange, candidates }: PrepaidEditorPr
               <TextField ariaLabel="Nummer der Abschlagsrechnung" value={row.number} onInput={(number) => patch(index, { number })} />
               <TextField type="date" ariaLabel="Datum der Abschlagsrechnung" value={row.date} onInput={(date) => patch(index, { date })} />
               <NumberField ariaLabel="Bruttobetrag" minDecimals={2} value={row.gross / 100} onChange={(v) => patch(index, { gross: toCents(v ?? 0) })} />
+              <NumberField
+                ariaLabel="Im Bruttobetrag enthaltene Umsatzsteuer"
+                minDecimals={2}
+                optional
+                placeholder="Pflicht"
+                value={row.tax === undefined ? undefined : row.tax / 100}
+                onChange={(v) => patch(index, { tax: v === undefined ? undefined : toCents(v) })}
+              />
               <NumberField ariaLabel="Erhaltene Zahlung" minDecimals={2} value={row.paid / 100} onChange={(v) => patch(index, { paid: toCents(v ?? 0) })} />
               <button
                 type="button"

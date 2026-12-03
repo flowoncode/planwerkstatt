@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { emptyCustomer, saveCustomer } from '../../domain/actions';
 import type { Customer } from '../../domain/types';
 import { Dialog } from './Dialog';
-import { NumberField, SelectField, TextArea, TextField } from './fields';
+import { Checkbox, NumberField, SelectField, TextArea, TextField } from './fields';
 import { COUNTRY_OPTIONS } from './settingsForms';
 
 export function CustomerForm({ customer, onChange }: { customer: Customer; onChange: (customer: Customer) => void }) {
@@ -31,6 +31,14 @@ export function CustomerForm({ customer, onChange }: { customer: Customer; onCha
         value={customer.paymentDays}
         onChange={(paymentDays) => onChange({ ...customer, paymentDays })}
       />
+      <div class="span-6">
+        <Checkbox
+          label="Privatperson (z. B. private Bauherren)"
+          checked={!!customer.isPrivate}
+          onChange={(isPrivate) => onChange({ ...customer, isPrivate })}
+        />
+        <p class="field-hint">Rechnungen erhalten dann den gesetzlichen Hinweis auf die zweijährige Aufbewahrungspflicht.</p>
+      </div>
       <TextArea label="Notizen (nur intern)" class="span-6" value={customer.notes} onInput={(notes) => onChange({ ...customer, notes })} />
     </div>
   );
